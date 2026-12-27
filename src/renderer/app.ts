@@ -17,7 +17,14 @@ import {
 } from '../shared/metrics.js';
 import { QUESTION_SETS, type QuestionSetId } from '../shared/questions.js';
 import type { AppSettings, Pace, PersonalBaseline, SessionSummary } from '../shared/types.js';
-import { SessionController, type CameraPhase, type SignalSnapshot } from './session-controller.js';
+import {
+  SessionController,
+  SmartSpectraErrorCode,
+  type CameraPhase,
+  type SignalSnapshot,
+} from './session-controller.js';
+import { clearAllPreviewVideos } from './live-preview.js';
+import { VideoFpsMonitor } from './video-fps-monitor.js';
 import {
   announce,
   formatClock,
@@ -37,6 +44,8 @@ type ScreenId =
 
 const BASELINE_MAX_SECONDS = 60;
 const REGISTER_URL = 'https://physiology.presagetech.com/auth/register';
+const MIN_MEASUREMENT_FPS = 25;
+const fpsMonitor = new VideoFpsMonitor();
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -69,6 +78,7 @@ const state = {
   sessionFinalized: false,
   practiceInitialized: false,
   lastSignalAt: 0,
+  cameraStats: { width: 0, height: 0, fps: 0 },
 };
 
 const STEP_LABELS: Record<ScreenId, string> = {
@@ -105,6 +115,7 @@ function showScreen(id: ScreenId): void {
   heading?.focus();
   if (id === 'screen-baseline') startBaselineClock();
   else stopBaselineClock();
+  refreshCameraPreviewAndStats();
 }
 
 function showUiError(message: string): void {
@@ -187,9 +198,82 @@ function syncCameraUiFromPhase(phase: CameraPhase): void {
 }
 
 function clearVideoPreviews(): void {
-  document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
-    video.srcObject = null;
+  fpsMonitor.stop();
+  hideCameraStats();
+  clearAllPreviewVideos();
+}
+
+function hideCameraStats(): void {
+  document.querySelectorAll<HTMLElement>('[data-camera-stats]').forEach((el) => {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('sela-camera-stats--low');
   });
+}
+
+function refreshCameraPreviewAndStats(): void {
+  const phase = state.controller.getCameraPhase();
+  if (phase === 'live' || phase === 'starting') {
+    const video = state.controller.refreshPreviewAttachment();
+    if (video) {
+      fpsMonitor.watch(video, (stats) => {
+        state.cameraStats = stats;
+        updateCameraStatsDisplay();
+      });
+      return;
+    }
+  }
+  if (phase !== 'live' && phase !== 'starting') {
+    fpsMonitor.stop();
+    hideCameraStats();
+  }
+}
+
+function updateCameraStatsDisplay(): void {
+  const phase = state.controller.getCameraPhase();
+  if (phase !== 'live' && phase !== 'starting' && phase !== 'simulated') {
+    hideCameraStats();
+    return;
+  }
+  const { width, height, fps } = state.cameraStats;
+  if (!width && !fps && phase !== 'simulated') {
+    hideCameraStats();
+    return;
+  }
+  let line = '';
+  if (phase === 'simulated') {
+    line = 'Simulated signals · no live camera';
+  } else if (width > 0) {
+    line = `${width}×${height} · ${fps > 0 ? `${fps} fps` : 'measuring fps…'}`;
+    if (fps > 0 && fps < MIN_MEASUREMENT_FPS) {
+      line += ' · SmartSpectra needs about 25 fps for stable measurement';
+    }
+  }
+  document.querySelectorAll<HTMLElement>('[data-camera-stats]').forEach((el) => {
+    const section = el.closest('section');
+    const visible = Boolean(section && !section.hidden);
+    el.hidden = !line || !visible;
+    if (el.hidden) return;
+    el.textContent = line;
+    el.classList.toggle('sela-camera-stats--low', fps > 0 && fps < MIN_MEASUREMENT_FPS);
+  });
+}
+
+function showLowFpsRecovery(snap: SignalSnapshot): void {
+  const { width, height, fps } = state.cameraStats;
+  const measured =
+    fps > 0 ? `${fps} fps` : 'below the minimum';
+  const res = width > 0 ? `${width}×${height}` : 'your camera resolution';
+  $('low-fps-detail').textContent =
+    snap.lastSdkError?.replace(/^\d+:\s*/, '') ??
+    `Measured about ${measured} at ${res}. SmartSpectra stopped because the frame rate stayed too low to measure reliably.`;
+  $('low-fps-recovery').hidden = false;
+  $('ui-error').hidden = true;
+  announce('Camera frame rate is too low. You can retry or continue without camera.');
+}
+
+function hideLowFpsRecovery(): void {
+  $('low-fps-recovery').hidden = true;
 }
 
 async function stopCameraFlow(): Promise<boolean> {
@@ -219,6 +303,7 @@ async function startCameraFlow(): Promise<boolean> {
       await state.controller.startLive(key);
     }
     syncCameraUiFromPhase(state.controller.getCameraPhase());
+    refreshCameraPreviewAndStats();
     announce(state.controller.isSimulated() ? 'Simulated signals active.' : 'Camera on.');
     return state.controller.isCameraActive();
   } catch (err) {
@@ -335,8 +420,13 @@ function renderBreathingVisual(snap: SignalSnapshot | null): void {
 }
 
 function applyAdaptiveUi(forcePauseCue = false): void {
+  if (forcePauseCue && state.manualPause) {
+    $('pause-cue').hidden = false;
+    if (!state.manualOnly) renderBreathingVisual(state.lastSignal);
+    return;
+  }
   if (state.manualOnly) {
-    $('pause-cue').hidden = !forcePauseCue && !state.manualPause;
+    $('pause-cue').hidden = !state.manualPause;
     return;
   }
   const load =
@@ -515,6 +605,7 @@ async function beginBaseline(): Promise<void> {
   await persistSettings({ preferSimulatedSignals: sim });
   await window.sela.setSessionConsent(($('camera-consent') as HTMLInputElement).checked);
   if (!sim) {
+    await stopCameraFlow();
     const key = await resolveApiKeyForSession();
     if (key) {
       const readiness = await window.sela.checkDeviceReadiness(key);
@@ -559,9 +650,15 @@ function onSignal(snap: SignalSnapshot): void {
   state.lastSignalAt = Date.now();
   syncCameraUiFromPhase(snap.cameraPhase);
 
-  if (snap.lastSdkError && snap.cameraPhase === 'error') {
+  if (snap.sdkErrorCode === SmartSpectraErrorCode.kSustainedLowFrameRate && snap.cameraPhase === 'error') {
+    showLowFpsRecovery(snap);
+  } else if (snap.lastSdkError && snap.cameraPhase === 'error') {
+    hideLowFpsRecovery();
     showUiError(snap.lastSdkError);
+  } else if (snap.cameraPhase === 'live' || snap.cameraPhase === 'starting') {
+    hideLowFpsRecovery();
   }
+  updateCameraStatsDisplay();
 
   $('simulated-badge').hidden = !(state.screen === 'screen-practice' && snap.simulated);
 
@@ -622,6 +719,16 @@ function wireUi(): void {
 
   $('btn-open-register').addEventListener('click', () =>
     void window.sela.openExternal(REGISTER_URL),
+  );
+
+  $('retry-camera').addEventListener('click', () =>
+    void runUiAction('Retry camera', async () => {
+      hideLowFpsRecovery();
+      $('ui-error').hidden = true;
+      if (!(await startCameraFlow())) {
+        showUiError('Camera could not restart. You can continue without camera.');
+      }
+    }),
   );
 
   $('baseline-continue').addEventListener('click', () =>

@@ -189,7 +189,9 @@ async function main() {
     (await page.locator('#pause-cue').getAttribute('class'))?.includes('sela-rest'),
     'Pause cue uses calm lavender rest styling (sela-rest)',
   );
-  await page.click('#dismiss-cue');
+  if (await page.locator('#pause-cue').isVisible()) {
+    await page.click('#dismiss-cue');
+  }
 
   await page.click('#global-header [data-action="stop-camera"]');
   await waitMs(500);

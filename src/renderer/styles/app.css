@@ -151,6 +151,8 @@ h1:focus-visible { outline: var(--sela-focus-width) solid var(--sela-focus-color
   background: var(--sela-bg-subtle);
 }
 .sela-preview-empty { display: grid; place-items: center; text-align: center; padding: var(--sela-space-4); color: var(--sela-text-secondary); font-size: var(--sela-text-sm); }
+.sela-camera-stats { font-variant-numeric: tabular-nums; font-size: var(--sela-text-xs); margin: 0; }
+.sela-camera-stats--low { color: var(--sela-text-secondary); }
 .sela-question { font-family: var(--sela-font-serif); font-size: var(--sela-text-3xl); line-height: var(--sela-leading-heading); overflow-wrap: anywhere; }
 .sela-rest { background: var(--sela-rest-bg); border-color: var(--sela-rest-border); color: var(--sela-text-primary); }
 .sela-rest h2, .sela-rest h3 { color: var(--sela-rest-text); }

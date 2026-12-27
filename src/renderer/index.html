@@ -38,6 +38,20 @@
       </header>
 
       <main class="sela-main" id="main" tabindex="-1">
+        <aside class="sela-card sela-rest sela-stack" id="low-fps-recovery" role="alert" hidden>
+          <h2>Camera frame rate is too low to measure reliably</h2>
+          <p id="low-fps-detail" class="sela-muted"></p>
+          <ul class="sela-list">
+            <li>Face a brighter, even light source (avoid strong backlight).</li>
+            <li>Close other apps using the camera or heavy background tasks.</li>
+            <li>Plug in your laptop if on battery.</li>
+          </ul>
+          <div class="sela-actions">
+            <button class="sela-btn sela-btn--primary" type="button" id="retry-camera">Retry camera</button>
+            <button class="sela-btn" type="button" data-action="manual" id="low-fps-manual">Continue without camera</button>
+          </div>
+        </aside>
+
         <section id="screen-consent" aria-labelledby="consent-title">
           <div class="sela-grid">
             <div class="sela-stack">
@@ -105,6 +119,7 @@
                 Enable preview
               </button>
               <p class="sela-muted" id="preview-help">Preview is optional and only works after consent.</p>
+              <p class="sela-muted sela-camera-stats" data-camera-stats hidden aria-live="polite"></p>
             </aside>
           </div>
         </section>
@@ -164,6 +179,7 @@
               ></video>
               <span class="sela-badge" data-signal="warming-up" id="baseline-overall-signal"></span>
               <p class="sela-muted" id="validation-hint-baseline" role="status"></p>
+              <p class="sela-muted sela-camera-stats" data-camera-stats hidden aria-live="polite"></p>
               <ul class="sela-list">
                 <li>Face a soft light source; avoid bright backlight.</li>
                 <li>Center your face; shoulders and chest visible.</li>
@@ -218,6 +234,7 @@
               <div class="sela-card sela-stack" id="sensor-panel">
                 <div id="sensor-signal"><span class="sela-badge" data-signal="warming-up" id="practice-signal-badge"></span></div>
                 <p class="sela-muted" id="validation-hint-practice" role="status"></p>
+                <p class="sela-muted sela-camera-stats" data-camera-stats hidden aria-live="polite"></p>
                 <video
                   class="sela-preview"
                   id="practice-preview"
