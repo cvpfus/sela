@@ -68,6 +68,7 @@ const state = {
   previousScreen: 'screen-practice' as ScreenId,
   sessionFinalized: false,
   practiceInitialized: false,
+  lastSignalAt: 0,
 };
 
 const STEP_LABELS: Record<ScreenId, string> = {
@@ -547,6 +548,7 @@ function resetAppAfterDelete(): void {
 
 function onSignal(snap: SignalSnapshot): void {
   state.lastSignal = snap;
+  state.lastSignalAt = Date.now();
   syncCameraUiFromPhase(snap.cameraPhase);
 
   if (snap.lastSdkError && snap.cameraPhase === 'error') {
@@ -823,6 +825,16 @@ function wireUi(): void {
 }
 
 state.controller.onSignals(onSignal);
+
+setInterval(() => {
+  if (state.screen !== 'screen-practice' || state.manualOnly) return;
+  const phase = state.controller.getCameraPhase();
+  if (phase !== 'live' && phase !== 'simulated') return;
+  if (!state.lastSignalAt || Date.now() - state.lastSignalAt < 15000) return;
+  setSignalBadge($('practice-signal-badge'), 'low-signal');
+  $('validation-hint-practice').textContent =
+    'Signal has been quiet for a moment. Manual pacing controls still work.';
+}, 5000);
 
 void (async () => {
   wireUi();
