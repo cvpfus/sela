@@ -56,7 +56,7 @@ Aligned with the [Presage Electron quickstart](https://github.com/Presage-Securi
 | **Physiological values** | Used only on-device during your session to compare against **your** baseline and offer optional pacing cues |
 | **Local storage** | Optional API key (if not in `.env`), baseline, and non-judgmental session summaries as JSON under the Electron `userData/sela-data/` folder |
 | **Sharing** | Nothing is uploaded by Sela; SmartSpectra measurement still requires online authentication per Presage SDK |
-| **Retention** | Data remains until you use **Delete local data** (one click, immediate wipe) or uninstall |
+| **Retention** | Data remains until you choose **Delete local data** in the header (opens a confirmation modal; permanent wipe only after **Yes, delete data**) or you uninstall |
 | **Simulated mode** | Clearly labeled; generates synthetic signals only on this device |
 | **Medical use** | Sela is **not** a medical device, therapist, or diagnosis tool |
 

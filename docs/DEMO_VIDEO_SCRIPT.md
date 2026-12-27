@@ -51,8 +51,8 @@
 
 ## 9. Stop camera & delete data (25s)
 
-- **Shot:** Global **Stop camera** → indicator off. **Delete local data** → confirm → back to consent.
-- **Say:** “One click stops the camera. One click wipes local history.”
+- **Shot:** Global **Stop camera** → indicator off. **Delete local data** → confirmation modal (focus on **Cancel**) → **Yes, delete data** → back to setup.
+- **Say:** “Stop camera is one click. Delete local data always asks you to confirm before anything is erased.”
 
 ## 10. Wrap-up (15s)
 
