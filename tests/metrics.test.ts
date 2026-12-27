@@ -13,9 +13,8 @@ import { MetricType } from '@smartspectra/node-sdk/renderer';
 describe('SELA_REQUESTED_METRICS', () => {
   it('requests only allowed signals', () => {
     expect(SELA_REQUESTED_METRICS).toEqual([
-      MetricType.CHEST_BREATHING,
-      MetricType.BREATHING_RATE,
       MetricType.PULSE_RATE,
+      MetricType.BREATHING_RATE,
       MetricType.TALKING,
     ]);
   });

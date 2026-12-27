@@ -20,6 +20,7 @@ import {
 } from '../shared/metrics.js';
 import { simulatedTickAt } from '../shared/simulated.js';
 import { attachStreamToVisiblePreview, clearAllPreviewVideos } from './live-preview.js';
+import { SdkThroughputMeter } from './sdk-throughput-meter.js';
 
 export type CameraPhase = 'off' | 'starting' | 'live' | 'simulated' | 'stopping' | 'error';
 
@@ -37,6 +38,8 @@ export interface SignalSnapshot {
   cameraPhase: CameraPhase;
   lastSdkError: string | null;
   sdkErrorCode: SmartSpectraErrorCodeValue | null;
+  /** Frames per second delivered into SmartSpectra (renderer→main), rolling 1s window. */
+  sdkDeliveryFps: number;
 }
 
 export type SignalListener = (snapshot: SignalSnapshot) => void;
@@ -59,6 +62,8 @@ export class SessionController {
   private generation = 0;
   /** Host-owned stream passed to the SDK via useMediaStream (lighter than SDK 1280×720 default). */
   private liveStream: MediaStream | null = null;
+  private lowCpuPreview = false;
+  private throughput = new SdkThroughputMeter();
 
   onSignals(cb: SignalListener): void {
     this.listener = cb;
@@ -85,11 +90,22 @@ export class SessionController {
   }
 
   /** Re-bind preview when the active screen changes (one visible decoder). */
+  setLowCpuPreview(enabled: boolean): void {
+    this.lowCpuPreview = enabled;
+    if (this.liveStream && this.cameraPhase !== 'off' && this.cameraPhase !== 'simulated') {
+      this.refreshPreviewAttachment();
+    }
+  }
+
+  isLowCpuPreview(): boolean {
+    return this.lowCpuPreview;
+  }
+
   refreshPreviewAttachment(): HTMLVideoElement | null {
     if (!this.liveStream || this.cameraPhase === 'off' || this.cameraPhase === 'simulated') {
       return null;
     }
-    return attachStreamToVisiblePreview(this.liveStream);
+    return attachStreamToVisiblePreview(this.liveStream, { lowCpuPreview: this.lowCpuPreview });
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -176,6 +192,7 @@ export class SessionController {
     }
 
     this.releaseLiveStream();
+    this.throughput.reset();
 
     if (!shutdownError) this.cameraPhase = 'off';
     this.resetSignalState();
@@ -237,7 +254,14 @@ export class SessionController {
     });
     this.sdk = sdk;
     sdk.useMediaStream(stream);
-    attachStreamToVisiblePreview(stream);
+    this.throughput.reset();
+    attachStreamToVisiblePreview(stream, { lowCpuPreview: this.lowCpuPreview });
+
+    sdk.on('frameSentThrough', (sent) => {
+      if (gen !== this.generation) return;
+      this.throughput.recordFrameDelivered(sent);
+      this.emitPartial({ sdkDeliveryFps: Math.round(this.throughput.getDeliveryFps()) });
+    });
 
     sdk.on('processingStatus', (status) => {
       if (gen !== this.generation) return;
@@ -314,7 +338,7 @@ export class SessionController {
       return;
     }
     this.cameraPhase = 'live';
-    attachStreamToVisiblePreview(stream);
+    attachStreamToVisiblePreview(stream, { lowCpuPreview: this.lowCpuPreview });
     this.emitSnapshot();
   }
 
@@ -344,6 +368,7 @@ export class SessionController {
       cameraPhase: this.cameraPhase,
       lastSdkError: this.lastSdkError,
       sdkErrorCode: this.sdkErrorCode,
+      sdkDeliveryFps: Math.round(this.throughput.getDeliveryFps()),
       ...extra,
     });
   }
@@ -363,6 +388,7 @@ export class SessionController {
       simulated: true,
       cameraPhase: 'simulated',
       sdkErrorCode: null,
+      sdkDeliveryFps: 0,
     });
   }
 }

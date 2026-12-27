@@ -1,10 +1,12 @@
 import { MetricType, ValidationCode } from '@smartspectra/node-sdk/renderer';
 
-/** Explicit SmartSpectra v3.5.0 metrics for Sela — no unavailable or expression metrics. */
+/**
+ * Minimal metric bundle — pulse + breathing rate + talking only.
+ * Omits chest waveform, landmarks, expressions, HRV, EDA, and micromotion.
+ */
 export const SELA_REQUESTED_METRICS: readonly number[] = [
-  MetricType.CHEST_BREATHING,
-  MetricType.BREATHING_RATE,
   MetricType.PULSE_RATE,
+  MetricType.BREATHING_RATE,
   MetricType.TALKING,
 ] as const;
 

@@ -1,7 +1,16 @@
-/** Lightweight live-camera constraints tuned for stable SmartSpectra throughput (≥25 fps). */
-export const SELA_LIVE_VIDEO_CONSTRAINTS = {
-  width: { ideal: 640, max: 1280 },
-  height: { ideal: 480, max: 720 },
-  frameRate: { ideal: 30, min: 25 },
+/**
+ * Low-bandwidth capture tuned for SmartSpectra's renderer path (RGBA + IPC per frame).
+ * Smaller frames reduce drawImage/getImageData + postMessage cost on modest laptops.
+ */
+/** Chromium/Electron video constraint including resizeMode (not in all TS DOM libs). */
+export interface SelaLiveVideoConstraints extends MediaTrackConstraints {
+  resizeMode?: 'none' | 'crop-and-scale';
+}
+
+export const SELA_LIVE_VIDEO_CONSTRAINTS: SelaLiveVideoConstraints = {
+  width: { ideal: 424, max: 640 },
+  height: { ideal: 240, max: 360 },
+  frameRate: { ideal: 30, max: 30 },
   facingMode: 'user',
-} as const;
+  resizeMode: 'none',
+};
