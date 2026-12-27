@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:; img-src 'self' data:;"
+    />
+    <title>Sela — calm interview practice</title>
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/app.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="global-bar" id="global-bar" hidden>
+      <div class="global-bar__brand">
+        <span class="logo" aria-hidden="true">◎</span>
+        <span>Sela</span>
+      </div>
+      <div class="global-bar__status" id="camera-status" role="status" aria-live="polite">
+        Camera off
+      </div>
+      <button type="button" class="btn btn-secondary" id="btn-stop-camera">Stop camera</button>
+      <button type="button" class="btn btn-ghost" id="btn-delete-data">Delete local data</button>
+    </header>
+
+    <main id="main" class="main" tabindex="-1"></main>
+
+    <div id="breathing-overlay" class="breathing-overlay" hidden aria-hidden="true">
+      <p class="breathing-overlay__label">Follow the rhythm if it helps</p>
+      <div class="breathing-orb" id="breathing-orb"></div>
+    </div>
+
+    <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+    <script src="app.bundle.js"></script>
+  </body>
+</html>

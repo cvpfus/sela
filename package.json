@@ -1,0 +1,70 @@
+{
+  "name": "sela",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Calm, contactless interview practice with Presage SmartSpectra — for speaking and interview anxiety.",
+  "main": "dist/main/main.js",
+  "author": "salaman1mgl",
+  "license": "MIT",
+  "scripts": {
+    "build:main": "esbuild src/main/main.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/main/main.js",
+    "build:preload": "esbuild src/preload/preload.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/preload/preload.js",
+    "build:renderer": "esbuild src/renderer/app.ts --bundle --platform=browser --format=iife --outfile=dist/renderer/app.bundle.js --log-level=warning",
+    "build:static": "mkdir -p dist/renderer/styles && cp src/renderer/index.html dist/renderer/ && cp -r src/renderer/styles dist/renderer/",
+    "build": "npm run build:main && npm run build:preload && npm run build:renderer && npm run build:static",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "npm run build && electron .",
+    "dist:linux": "npm run build && electron-builder --linux --x64"
+  },
+  "dependencies": {
+    "@smartspectra/node-sdk": "3.5.0",
+    "dotenv": "^16.4.7",
+    "electron": "43.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@vitest/coverage-v8": "^3.0.5",
+    "electron-builder": "^26.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  },
+  "overrides": {
+    "js-yaml": "4.3.2"
+  },
+  "build": {
+    "appId": "com.sela.interview-practice",
+    "productName": "Sela",
+    "files": [
+      "dist/**",
+      "node_modules/**",
+      "!node_modules/@smartspectra/node-sdk/scripts/**",
+      "!node_modules/@smartspectra/node-sdk/test/**",
+      "!node_modules/@smartspectra/node-sdk/samples/**"
+    ],
+    "linux": {
+      "target": "AppImage",
+      "extraResources": [
+        { "from": "node_modules/@smartspectra/node-sdk-linux-${arch}/", "to": "smartspectra" }
+      ]
+    },
+    "mac": {
+      "category": "public.app-category.healthcare-fitness",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Sela uses your camera only during an active practice session to read pulse and breathing signals. Raw video is never saved."
+      },
+      "extraResources": [
+        { "from": "node_modules/@smartspectra/node-sdk-darwin-${arch}/", "to": "smartspectra" }
+      ]
+    },
+    "win": {
+      "target": "nsis",
+      "extraResources": [
+        { "from": "node_modules/@smartspectra/node-sdk-win32-${arch}/", "to": "smartspectra" }
+      ]
+    },
+    "asar": true
+  }
+}
