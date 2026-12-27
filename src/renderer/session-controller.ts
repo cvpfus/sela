@@ -8,13 +8,16 @@ import {
 import { decodeMetrics } from '@smartspectra/node-sdk/messages';
 import {
   acceptStableMeasurement,
+  acceptStableChestValue,
   isValidationAcceptable,
-  isTalkingStable,
   lastArrayValue,
   SELA_REQUESTED_METRICS,
+  updateTalkingLatch,
   validationLabel,
 } from '../shared/metrics.js';
 import { simulatedTickAt } from '../shared/simulated.js';
+
+export type CameraPhase = 'off' | 'starting' | 'live' | 'simulated' | 'stopping' | 'error';
 
 export interface SignalSnapshot {
   pulseBpm: number | null;
@@ -27,6 +30,8 @@ export interface SignalSnapshot {
   processingStatus: number;
   sessionElapsedSeconds: number;
   simulated: boolean;
+  cameraPhase: CameraPhase;
+  lastSdkError: string | null;
 }
 
 export type SignalListener = (snapshot: SignalSnapshot) => void;
@@ -36,133 +41,179 @@ export class SessionController {
   private listener: SignalListener | null = null;
   private sessionStartMs: number | null = null;
   private simTimer: ReturnType<typeof setInterval> | null = null;
-  private lastValidationCode: ValidationCodeValue = ValidationCode.kOk;
-  private lastValidationHint = '';
+  private lastValidationCode: ValidationCodeValue | null = null;
+  private lastValidationHint = 'Waiting for camera signal…';
   private processingStatus: ProcessingStatusValue = ProcessingStatus.kIdle;
   private apiKey = '';
-  private useSimulated = false;
-  private cameraActive = false;
+  private cameraPhase: CameraPhase = 'off';
+  private talkingLatched = false;
+  private lastSdkError: string | null = null;
+  private opChain: Promise<void> = Promise.resolve();
+  /** Bumps on every stop or superseding start — stale async work must bail out. */
+  private generation = 0;
 
   onSignals(cb: SignalListener): void {
     this.listener = cb;
   }
 
+  getCameraPhase(): CameraPhase {
+    return this.cameraPhase;
+  }
+
   isCameraActive(): boolean {
-    return this.cameraActive;
+    return this.cameraPhase === 'live' || this.cameraPhase === 'simulated' || this.cameraPhase === 'starting';
+  }
+
+  isSimulated(): boolean {
+    return this.cameraPhase === 'simulated';
+  }
+
+  clearSecrets(): void {
+    this.apiKey = '';
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.opChain.then(fn);
+    this.opChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   async startLive(apiKey: string): Promise<void> {
-    this.useSimulated = false;
-    this.apiKey = apiKey;
-    await this.startSdk();
+    return this.enqueue(() => this.startLiveInternal(apiKey));
   }
 
   async startSimulated(): Promise<void> {
-    this.useSimulated = true;
-    this.cameraActive = true;
-    this.sessionStartMs = Date.now();
-    if (this.simTimer) clearInterval(this.simTimer);
-    this.simTimer = setInterval(() => this.emitSimulated(), 500);
-    this.emitSimulated();
+    return this.enqueue(() => this.startSimulatedInternal());
   }
 
   async stop(): Promise<void> {
-    this.cameraActive = false;
+    return this.enqueue(() => this.stopInternal());
+  }
+
+  private async destroySdk(sdk: SmartSpectraSDK): Promise<void> {
+    try {
+      await sdk.stop();
+    } catch (err) {
+      console.error('[sela] sdk.stop failed', err);
+    }
+    try {
+      await sdk.destroy();
+    } catch (err) {
+      console.error('[sela] sdk.destroy failed', err);
+      throw new Error('Camera could not be fully stopped.');
+    }
+  }
+
+  private resetSignalState(): void {
+    this.lastValidationCode = null;
+    this.lastValidationHint = 'Waiting for camera signal…';
+    this.processingStatus = ProcessingStatus.kIdle;
+    this.talkingLatched = false;
+    this.lastSdkError = null;
+    this.sessionStartMs = null;
+  }
+
+  private async stopInternal(): Promise<void> {
+    this.generation += 1;
+    const prevPhase = this.cameraPhase;
+    if (prevPhase !== 'off') this.cameraPhase = 'stopping';
+    this.emitPartial({ cameraPhase: this.cameraPhase });
+
     if (this.simTimer) {
       clearInterval(this.simTimer);
       this.simTimer = null;
     }
-    if (this.sdk) {
+
+    const sdk = this.sdk;
+    this.sdk = null;
+    let shutdownError: Error | null = null;
+    if (sdk) {
       try {
-        await this.sdk.stop();
-      } catch {
-        /* ignore */
+        await this.destroySdk(sdk);
+      } catch (err) {
+        shutdownError = err instanceof Error ? err : new Error(String(err));
+        this.cameraPhase = 'error';
+        this.lastSdkError = shutdownError.message;
       }
-      try {
-        this.sdk.destroy();
-      } catch {
-        /* ignore */
-      }
-      this.sdk = null;
     }
-    this.sessionStartMs = null;
-    this.emitIdle();
-  }
 
-  private elapsed(): number {
-    if (!this.sessionStartMs) return 0;
-    return (Date.now() - this.sessionStartMs) / 1000;
-  }
-
-  private emit(snapshot: Partial<SignalSnapshot>): void {
-    if (!this.listener) return;
-    const validationOk = isValidationAcceptable(this.lastValidationCode);
-    this.listener({
-      pulseBpm: null,
-      breathingBrpm: null,
-      chestValue: null,
-      talking: false,
-      validationCode: this.lastValidationCode,
-      validationHint: this.lastValidationHint,
-      validationOk,
-      processingStatus: this.processingStatus,
-      sessionElapsedSeconds: this.elapsed(),
-      simulated: this.useSimulated,
-      ...snapshot,
+    document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
+      video.srcObject = null;
     });
+
+    if (!shutdownError) this.cameraPhase = 'off';
+    this.resetSignalState();
+    this.cameraPhase = shutdownError ? 'error' : 'off';
+    this.emitSnapshot();
+    if (shutdownError) throw shutdownError;
   }
 
-  private emitIdle(): void {
-    this.emit({
-      pulseBpm: null,
-      breathingBrpm: null,
-      chestValue: null,
-      talking: false,
+  private async startSimulatedInternal(): Promise<void> {
+    await this.stopInternal().catch(() => {
+      /* ensure clean slate */
     });
-  }
-
-  private emitSimulated(): void {
-    const t = this.elapsed();
-    const tick = simulatedTickAt(t);
-    this.emit({
-      pulseBpm: tick.pulseBpm,
-      breathingBrpm: tick.breathingBrpm,
-      chestValue: Math.sin(tick.chestPhase * Math.PI * 2),
-      talking: tick.talking,
-      validationCode: ValidationCode.kOk,
-      validationHint: 'Simulated signals (testing mode)',
-      validationOk: true,
-    });
-  }
-
-  private async startSdk(): Promise<void> {
-    if (!this.apiKey) {
-      throw new Error('API key required for live camera mode.');
-    }
-    if (this.sdk) {
-      await this.stop();
-    }
+    const gen = this.generation;
+    this.cameraPhase = 'simulated';
     this.sessionStartMs = Date.now();
+    if (this.simTimer) clearInterval(this.simTimer);
+    this.simTimer = setInterval(() => {
+      if (gen !== this.generation) return;
+      this.emitSimulated();
+    }, 500);
+    this.emitSimulated();
+  }
 
-    this.sdk = new SmartSpectraSDK({
+  private async startLiveInternal(apiKey: string): Promise<void> {
+    await this.stopInternal().catch(() => undefined);
+    const gen = ++this.generation;
+    this.apiKey = apiKey;
+    this.cameraPhase = 'starting';
+    this.sessionStartMs = Date.now();
+    this.emitSnapshot();
+
+    if (!this.apiKey) throw new Error('API key required for live camera mode.');
+
+    const sdk = new SmartSpectraSDK({
       apiKey: this.apiKey,
       requestedMetrics: [...SELA_REQUESTED_METRICS],
       enableTelemetry: false,
       enableAccumulatedOutput: false,
     });
+    this.sdk = sdk;
 
-    this.sdk.on('processingStatus', (status) => {
+    sdk.on('processingStatus', (status) => {
+      if (gen !== this.generation) return;
       this.processingStatus = status;
-      this.cameraActive =
-        status === ProcessingStatus.kRunning || status === ProcessingStatus.kStarting;
+      if (status === ProcessingStatus.kError) {
+        this.cameraPhase = 'error';
+        this.lastSdkError = this.lastSdkError ?? 'Camera processing error';
+      } else if (status === ProcessingStatus.kRunning) {
+        this.cameraPhase = 'live';
+      } else if (status === ProcessingStatus.kStarting) {
+        this.cameraPhase = 'starting';
+      }
+      this.emitSnapshot();
     });
 
-    this.sdk.on('validationStatus', (code, _ts, hint) => {
+    sdk.on('validationStatus', (code, _ts, hint) => {
+      if (gen !== this.generation) return;
       this.lastValidationCode = code;
       this.lastValidationHint = hint || validationLabel(code);
+      this.emitSnapshot();
     });
 
-    this.sdk.on('metrics', (buf) => {
+    sdk.on('error', (code, message) => {
+      if (gen !== this.generation) return;
+      this.lastSdkError = `${code}: ${message}`;
+      this.cameraPhase = 'error';
+      this.emitSnapshot();
+    });
+
+    sdk.on('metrics', (buf) => {
+      if (gen !== this.generation) return;
       try {
         const decoded = decodeMetrics(buf);
         const validationOk = isValidationAcceptable(this.lastValidationCode);
@@ -170,13 +221,12 @@ export class SessionController {
         const breathM = lastArrayValue(decoded.breathing?.rate);
         const chestM = lastArrayValue(decoded.breathing?.upperTrace);
         const talkingD = lastArrayValue(decoded.face?.talking);
-        const talking = isTalkingStable(talkingD, validationOk);
-        this.emit({
+        this.talkingLatched = updateTalkingLatch(this.talkingLatched, talkingD, validationOk);
+        const talking = this.talkingLatched;
+        this.emitPartial({
           pulseBpm: acceptStableMeasurement(pulseM, validationOk),
-          breathingBrpm: talking
-            ? null
-            : acceptStableMeasurement(breathM, validationOk),
-          chestValue: chestM?.value ?? null,
+          breathingBrpm: talking ? null : acceptStableMeasurement(breathM, validationOk),
+          chestValue: acceptStableChestValue(chestM, validationOk),
           talking,
         });
       } catch (err) {
@@ -184,15 +234,88 @@ export class SessionController {
       }
     });
 
-    this.sdk.on('streamAvailable', (stream: MediaStream) => {
+    sdk.on('streamAvailable', (stream: MediaStream) => {
+      if (gen !== this.generation) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
         video.srcObject = stream;
+        video.hidden = false;
         void video.play().catch(() => {});
       });
+      const empty = document.getElementById('setup-preview-empty');
+      if (empty) empty.hidden = true;
     });
 
-    await this.sdk.start();
-    this.cameraActive = true;
+    try {
+      await sdk.start();
+    } catch (err) {
+      this.sdk = null;
+      try {
+        await this.destroySdk(sdk);
+      } catch {
+        /* already failing */
+      }
+      if (gen !== this.generation) return;
+      this.cameraPhase = 'error';
+      this.lastSdkError = err instanceof Error ? err.message : String(err);
+      this.emitSnapshot();
+      throw err;
+    }
+
+    if (gen !== this.generation) {
+      await this.destroySdk(sdk);
+      this.sdk = null;
+      return;
+    }
+    this.cameraPhase = 'live';
+    this.emitSnapshot();
   }
 
+  private elapsed(): number {
+    if (!this.sessionStartMs) return 0;
+    return (Date.now() - this.sessionStartMs) / 1000;
+  }
+
+  private emitSnapshot(extra: Partial<SignalSnapshot> = {}): void {
+    this.emitPartial(extra);
+  }
+
+  private emitPartial(extra: Partial<SignalSnapshot>): void {
+    if (!this.listener) return;
+    const validationOk = isValidationAcceptable(this.lastValidationCode);
+    this.listener({
+      pulseBpm: null,
+      breathingBrpm: null,
+      chestValue: null,
+      talking: this.talkingLatched,
+      validationCode: this.lastValidationCode ?? ValidationCode.kNoFaceFound,
+      validationHint: this.lastValidationHint,
+      validationOk,
+      processingStatus: this.processingStatus,
+      sessionElapsedSeconds: this.elapsed(),
+      simulated: this.cameraPhase === 'simulated',
+      cameraPhase: this.cameraPhase,
+      lastSdkError: this.lastSdkError,
+      ...extra,
+    });
+  }
+
+  private emitSimulated(): void {
+    const t = this.elapsed();
+    const tick = simulatedTickAt(t);
+    this.talkingLatched = tick.talking;
+    this.emitPartial({
+      pulseBpm: tick.pulseBpm,
+      breathingBrpm: tick.talking ? null : tick.breathingBrpm,
+      chestValue: Math.sin(tick.chestPhase * Math.PI * 2),
+      talking: tick.talking,
+      validationCode: ValidationCode.kOk,
+      validationHint: 'Simulated signals (testing mode)',
+      validationOk: true,
+      simulated: true,
+      cameraPhase: 'simulated',
+    });
+  }
 }
