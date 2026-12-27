@@ -140,9 +140,11 @@ export class SessionController {
       }
     }
 
-    document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
-      video.srcObject = null;
-    });
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
+        video.srcObject = null;
+      });
+    }
 
     if (!shutdownError) this.cameraPhase = 'off';
     this.resetSignalState();
@@ -239,13 +241,15 @@ export class SessionController {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
-      document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
-        video.srcObject = stream;
-        video.hidden = false;
-        void video.play().catch(() => {});
-      });
-      const empty = document.getElementById('setup-preview-empty');
-      if (empty) empty.hidden = true;
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
+          video.srcObject = stream;
+          video.hidden = false;
+          void video.play().catch(() => {});
+        });
+        const empty = document.getElementById('setup-preview-empty');
+        if (empty) empty.hidden = true;
+      }
     });
 
     try {

@@ -1,10 +1,9 @@
-export type SignalState = 'warming-up' | 'stable' | 'low-signal' | 'paused';
-export type CameraState = 'off' | 'starting' | 'active' | 'stopping' | 'error';
+import type { CameraPhase } from './session-controller.js';
 
-const SIGNALS: Record<
-  SignalState,
-  { label: string; icon: string }
-> = {
+export type SignalState = 'warming-up' | 'stable' | 'low-signal' | 'paused';
+export type CameraUiState = 'off' | 'starting' | 'active' | 'stopping' | 'error' | 'simulated';
+
+const SIGNALS: Record<SignalState, { label: string; icon: string }> = {
   'warming-up': {
     label: 'Warming up signal',
     icon: '<path d="M7 3h10M7 21h10M8 3v4l4 5-4 5v4m8-18v4l-4 5 4 5v4"/>',
@@ -26,22 +25,38 @@ const SIGNALS: Record<
 export function setSignalBadge(element: HTMLElement, state: SignalState, label?: string): void {
   const spec = SIGNALS[state];
   element.dataset.signal = state;
-  element.innerHTML = `<svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">${spec.icon}</svg><span></span>`;
+  const labelText = label ?? spec.label;
   const span = element.querySelector('span');
-  if (span) span.textContent = label ?? spec.label;
+  if (span && element.querySelector('svg')) {
+    span.textContent = labelText;
+    element.dataset.signal = state;
+    return;
+  }
+  element.innerHTML = `<svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">${spec.icon}</svg><span></span>`;
+  const next = element.querySelector('span');
+  if (next) next.textContent = labelText;
 }
 
-const CAMERA_LABELS: Record<CameraState, string> = {
+const CAMERA_LABELS: Record<CameraUiState, string> = {
   off: 'Camera off',
   starting: 'Starting camera…',
   active: 'Camera on',
   stopping: 'Stopping camera…',
   error: 'Check camera',
+  simulated: 'Simulated signals',
 };
 
-export function renderCameraUi(state: CameraState): void {
+export function phaseToCameraUi(phase: CameraPhase): CameraUiState {
+  if (phase === 'simulated') return 'simulated';
+  if (phase === 'live') return 'active';
+  if (phase === 'off') return 'off';
+  return phase;
+}
+
+export function renderCameraUi(state: CameraUiState): void {
+  const dataState = state === 'simulated' ? 'active' : state;
   document.querySelectorAll<HTMLElement>('.sela-camera').forEach((el) => {
-    el.dataset.camera = state;
+    el.dataset.camera = state === 'simulated' ? 'active' : dataState;
     const labelEl = el.querySelector('[data-camera-label]');
     if (labelEl) labelEl.textContent = CAMERA_LABELS[state];
     el.querySelector('[data-camera-slash]')?.remove();
@@ -55,14 +70,19 @@ export function renderCameraUi(state: CameraState): void {
       }
     }
   });
+  const stopDisabled = state === 'off' || state === 'stopping';
   document.querySelectorAll<HTMLButtonElement>('[data-action="stop-camera"]').forEach((button) => {
-    button.setAttribute('aria-disabled', String(state === 'off'));
+    button.setAttribute('aria-disabled', String(stopDisabled));
   });
 }
 
 export function announce(message: string): void {
   const el = document.getElementById('announcer');
-  if (el) el.textContent = message;
+  if (!el) return;
+  el.textContent = '';
+  requestAnimationFrame(() => {
+    el.textContent = message;
+  });
 }
 
 export function formatDurationMs(ms: number): string {

@@ -56,6 +56,7 @@ export function baselineProgress(acc: BaselineAccumulator): number {
   return Math.min(1, acc.elapsedSeconds / BASELINE_TARGET_SECONDS);
 }
 
-export function baselineReady(acc: BaselineAccumulator): boolean {
-  return acc.elapsedSeconds >= BASELINE_TARGET_SECONDS && computeBaselineFromAccumulator(acc) != null;
+export function baselineReady(acc: BaselineAccumulator, elapsedSeconds?: number): boolean {
+  const elapsed = elapsedSeconds ?? acc.elapsedSeconds;
+  return elapsed >= BASELINE_TARGET_SECONDS && computeBaselineFromAccumulator(acc) != null;
 }

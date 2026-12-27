@@ -12,15 +12,23 @@ declare global {
     sela: {
       getBootstrap(): Promise<{
         settings: AppSettings;
-        apiKey: string;
+        baseline: PersonalBaseline | null;
         hasEnvApiKey: boolean;
+        hasStoredApiKey: boolean;
+        writeGeneration: number;
       }>;
-      saveSettings(partial: Partial<AppSettings>): Promise<AppSettings>;
-      saveBaseline(baseline: PersonalBaseline): Promise<PersonalBaseline>;
-      appendSession(summary: SessionSummary): Promise<boolean>;
+      setSessionConsent(granted: boolean): Promise<boolean>;
+      getSessionConsent(): Promise<boolean>;
+      resolveApiKey(): Promise<{ apiKey: string; source: string }>;
+      saveApiKey(key: string, writeGen: number): Promise<boolean>;
+      saveSettings(partial: Partial<AppSettings>, writeGen: number): Promise<AppSettings>;
+      saveBaseline(baseline: PersonalBaseline, writeGen: number): Promise<PersonalBaseline>;
+      appendSession(summary: SessionSummary, writeGen: number): Promise<boolean>;
       loadSessions(): Promise<SessionSummary[]>;
-      deleteAllLocalData(): Promise<boolean>;
+      deleteAllLocalData(): Promise<number>;
+      getWriteGeneration(): Promise<number>;
       checkDeviceReadiness(apiKey: string): Promise<{ verdict: string }>;
+      openExternal(url: string): Promise<boolean>;
     };
   }
 }

@@ -208,7 +208,7 @@ app.whenReady().then(() => {
     _wc: Electron.WebContents,
     permission: string,
     callback: (granted: boolean) => void,
-    details: Electron.PermissionsRequest | Electron.MediaAccessPermissionRequest,
+    details: Electron.PermissionRequest | Electron.MediaAccessPermissionRequest,
   ) => {
     const url =
       ('requestingUrl' in details && details.requestingUrl) ||

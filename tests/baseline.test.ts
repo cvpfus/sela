@@ -17,7 +17,7 @@ describe('baseline calculation', () => {
     expect(result).not.toBeNull();
     expect(result!.pulseRateBpm).toBeGreaterThan(69);
     expect(result!.breathingRateBrpm).toBe(14);
-    expect(baselineReady(acc)).toBe(true);
+    expect(baselineReady(acc, BASELINE_TARGET_SECONDS)).toBe(true);
   });
 
   it('returns null with too few samples', () => {

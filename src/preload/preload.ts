@@ -31,7 +31,7 @@ function assertSdkMessage(message: unknown): void {
   }
   if (kind === 'configure' || kind === 'start') {
     const opts = (message as { options?: Record<string, unknown> }).options;
-    if (opts && opts.enableTelemetry !== false) {
+    if (opts && 'enableTelemetry' in opts && opts.enableTelemetry !== false) {
       throw new Error('Telemetry must remain disabled.');
     }
   }

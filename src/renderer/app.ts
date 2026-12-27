@@ -16,16 +16,15 @@ import {
   shouldPauseBreathingEvaluation,
 } from '../shared/metrics.js';
 import { QUESTION_SETS, type QuestionSetId } from '../shared/questions.js';
-import { shouldOfferSimulatedMode } from '../shared/simulated.js';
 import type { AppSettings, Pace, PersonalBaseline, SessionSummary } from '../shared/types.js';
-import { SessionController, type SignalSnapshot } from './session-controller.js';
+import { SessionController, type CameraPhase, type SignalSnapshot } from './session-controller.js';
 import {
   announce,
   formatClock,
   formatDurationMs,
+  phaseToCameraUi,
   renderCameraUi,
   setSignalBadge,
-  type CameraState,
   type SignalState,
 } from './ui-signals.js';
 
@@ -37,25 +36,27 @@ type ScreenId =
   | 'screen-summary';
 
 const BASELINE_MAX_SECONDS = 60;
+const REGISTER_URL = 'https://physiology.presagetech.com/auth/register';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const state = {
   screen: 'screen-consent' as ScreenId,
   settings: null as AppSettings | null,
-  apiKey: '',
+  baseline: null as PersonalBaseline | null,
   hasEnvApiKey: false,
+  writeGeneration: 0,
   controller: new SessionController(),
   baselineAcc: createBaselineAccumulator() as BaselineAccumulator,
+  baselineElapsedSec: 0,
+  baselineTimer: null as ReturnType<typeof setInterval> | null,
   lastSignal: null as SignalSnapshot | null,
   questionSetId: 'introduction' as QuestionSetId,
   questionIndex: 0,
   manualPause: false,
   manualBreak: false,
-  manualExtraThinking: false,
   pauseOffersShown: 0,
   breaksTaken: 0,
-  sessionId: '',
   sessionStartedAt: 0,
   sessionRestMs: 0,
   restStartedAt: 0,
@@ -65,8 +66,8 @@ const state = {
   adaptiveEnabled: true,
   pauseCueDismissedUntil: 0,
   previousScreen: 'screen-practice' as ScreenId,
-  cameraUi: 'off' as CameraState,
-  deleteTrigger: null as HTMLElement | null,
+  sessionFinalized: false,
+  practiceInitialized: false,
 };
 
 const STEP_LABELS: Record<ScreenId, string> = {
@@ -92,11 +93,6 @@ function reducedMotion(): boolean {
   );
 }
 
-function showShell(show: boolean): void {
-  $('global-header').hidden = !show;
-  $('global-footer').hidden = !show;
-}
-
 function showScreen(id: ScreenId): void {
   state.screen = id;
   SCREENS.forEach((screen) => {
@@ -106,48 +102,80 @@ function showScreen(id: ScreenId): void {
   $('main').scrollTop = 0;
   const heading = $(id).querySelector('h1') as HTMLElement | null;
   heading?.focus();
+  if (id === 'screen-baseline') startBaselineClock();
+  else stopBaselineClock();
 }
 
-function metricSignal(
-  hasStable: boolean,
-  validationOk: boolean,
-  inWarmup: boolean,
-  paused: boolean,
-): SignalState {
-  if (paused) return 'paused';
-  if (!validationOk) return 'low-signal';
-  if (hasStable) return 'stable';
-  if (inWarmup) return 'warming-up';
-  return 'low-signal';
+function showUiError(message: string): void {
+  const el = $('ui-error');
+  el.textContent = message;
+  el.hidden = false;
+  announce(message);
+}
+
+async function runUiAction(label: string, fn: () => Promise<void>): Promise<void> {
+  $('ui-error').hidden = true;
+  try {
+    await fn();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : `${label} failed.`;
+    showUiError(msg);
+  }
 }
 
 function initSignalBadges(): void {
   document.querySelectorAll<HTMLElement>('.sela-badge[data-signal]').forEach((el) => {
     if (el.id === 'simulated-badge' || el.id === 'talking-badge') return;
-    const signal = (el.dataset.signal ?? 'warming-up') as SignalState;
-    setSignalBadge(el, signal);
+    setSignalBadge(el, (el.dataset.signal ?? 'warming-up') as SignalState);
   });
 }
 
 async function refreshBootstrap(): Promise<void> {
   const boot = await window.sela.getBootstrap();
   state.settings = boot.settings;
-  state.apiKey = boot.apiKey;
+  state.baseline = boot.baseline;
   state.hasEnvApiKey = boot.hasEnvApiKey;
+  state.writeGeneration = boot.writeGeneration;
   if (state.hasEnvApiKey) {
     ($('api-key') as HTMLInputElement).disabled = true;
     $('api-key-hint').textContent = '(loaded from .env)';
   }
-  const noKeyHint = shouldOfferSimulatedMode(Boolean(state.apiKey), false);
-  if (noKeyHint && $('sim-toggle')) {
-    /* user may enable simulated mode explicitly */
+  ($('sim-toggle') as HTMLInputElement).checked = boot.settings.preferSimulatedSignals;
+  ($('read-aloud') as HTMLInputElement).checked = boot.settings.readAloud;
+  ($('theme-dark') as HTMLInputElement).checked = boot.settings.preferDarkTheme;
+  ($('reduce-motion') as HTMLInputElement).checked = boot.settings.preferReducedMotion;
+  if (boot.settings.preferDarkTheme) document.documentElement.dataset.theme = 'dark';
+  if (boot.settings.preferReducedMotion) document.documentElement.dataset.motion = 'reduce';
+  const pace = boot.settings.pace;
+  document.querySelector<HTMLInputElement>(`input[name="tempo"][value="${pace}"]`)?.click();
+}
+
+async function persistSettings(partial: Partial<AppSettings>): Promise<void> {
+  state.writeGeneration = await window.sela.getWriteGeneration();
+  state.settings = await window.sela.saveSettings(partial, state.writeGeneration);
+}
+
+async function resolveApiKeyForSession(): Promise<string> {
+  if (!state.hasEnvApiKey) {
+    const typed = ($('api-key') as HTMLInputElement).value.trim();
+    if (typed) {
+      state.writeGeneration = await window.sela.getWriteGeneration();
+      await window.sela.saveApiKey(typed, state.writeGeneration);
+    }
   }
+  const { apiKey } = await window.sela.resolveApiKey();
+  return apiKey;
 }
 
 function syncConsentUi(): void {
   const allowed = ($('camera-consent') as HTMLInputElement).checked;
   ($('start-baseline') as HTMLButtonElement).disabled = !allowed;
   ($('start-preview') as HTMLButtonElement).disabled = !allowed;
+  void window.sela.setSessionConsent(allowed);
+}
+
+function syncCameraUiFromPhase(phase: CameraPhase): void {
+  renderCameraUi(phaseToCameraUi(phase));
 }
 
 function clearVideoPreviews(): void {
@@ -157,44 +185,36 @@ function clearVideoPreviews(): void {
 }
 
 async function stopCameraFlow(): Promise<boolean> {
-  if (state.cameraUi === 'off' && !state.controller.isCameraActive()) return true;
-  renderCameraUi('stopping');
   try {
     await state.controller.stop();
     clearVideoPreviews();
     $('setup-preview').hidden = true;
     $('setup-preview-empty').hidden = false;
-    renderCameraUi('off');
-    announce('Camera off.');
-    return true;
+    syncCameraUiFromPhase(state.controller.getCameraPhase());
+    return state.controller.getCameraPhase() === 'off';
   } catch {
-    renderCameraUi('error');
-    announce('Camera could not be confirmed stopped. Try stopping again.');
+    syncCameraUiFromPhase(state.controller.getCameraPhase());
     return false;
   }
 }
 
 async function startCameraFlow(): Promise<boolean> {
+  const sim = ($('sim-toggle') as HTMLInputElement).checked;
   const consent = ($('camera-consent') as HTMLInputElement).checked;
-  const simulated = ($('sim-toggle') as HTMLInputElement).checked;
-  if (!consent && !simulated) return false;
-  if (state.cameraUi === 'active') return true;
-
-  renderCameraUi('starting');
+  if (!sim && !consent) return false;
   try {
-    if (simulated || state.settings?.simulatedSignals) {
+    if (sim) {
       await state.controller.startSimulated();
     } else {
-      if (!state.apiKey) throw new Error('API key required for live camera.');
-      await state.controller.startLive(state.apiKey);
+      const key = await resolveApiKeyForSession();
+      if (!key) throw new Error('API key required for live camera.');
+      await state.controller.startLive(key);
     }
-    $('setup-preview-empty').hidden = true;
-    renderCameraUi('active');
-    announce('Camera on.');
-    return true;
-  } catch {
-    await stopCameraFlow();
-    announce('Camera is not available yet. You can still practice without a camera.');
+    syncCameraUiFromPhase(state.controller.getCameraPhase());
+    announce(state.controller.isSimulated() ? 'Simulated signals active.' : 'Camera on.');
+    return state.controller.isCameraActive();
+  } catch (err) {
+    showUiError(err instanceof Error ? err.message : 'Camera could not start.');
     return false;
   }
 }
@@ -220,7 +240,6 @@ function enterCameraPractice(): void {
   $('talking-status').hidden = false;
   ($('adaptive-toggle') as HTMLInputElement).disabled = false;
   ($('adaptive-toggle') as HTMLInputElement).checked = state.adaptiveEnabled;
-  state.adaptiveEnabled = ($('adaptive-toggle') as HTMLInputElement).checked;
 }
 
 function populateQuestionSets(): void {
@@ -235,6 +254,12 @@ function populateQuestionSets(): void {
   select.value = state.questionSetId;
 }
 
+function readAloudRateForPace(pace: Pace): number {
+  if (pace === 'unhurried') return 0.82;
+  if (pace === 'standard') return 1.05;
+  return 0.92;
+}
+
 function showQuestion(): void {
   const set = QUESTION_SETS[state.questionSetId];
   const q = set.questions[state.questionIndex];
@@ -244,13 +269,14 @@ function showQuestion(): void {
   }
   $('question-meta').textContent = `Question ${state.questionIndex + 1} of ${set.questions.length}`;
   $('question-text').textContent = q.text;
+  announce(`Question ${state.questionIndex + 1}: ${q.text}`);
   const isLast = state.questionIndex >= set.questions.length - 1;
   $('btn-next-question').textContent = isLast ? 'Finish and view summary' : 'Next question';
   ($('btn-prev-question') as HTMLButtonElement).disabled = state.questionIndex === 0;
   if (($('read-aloud') as HTMLInputElement).checked && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(q.text);
-    utter.rate = 0.92;
+    utter.rate = readAloudRateForPace(currentPace());
     window.speechSynthesis.speak(utter);
   }
   state.manualPause = false;
@@ -262,6 +288,21 @@ function currentPace(): Pace {
   return (radio?.value ?? 'unhurried') as Pace;
 }
 
+function startPracticeSession(): void {
+  state.sessionIdStr = crypto.randomUUID();
+  state.sessionStartedAt = Date.now();
+  state.sessionRestMs = 0;
+  state.restStartedAt = 0;
+  state.sessionFinalized = false;
+  state.practiceInitialized = true;
+  state.questionIndex = 0;
+  state.questionsAnswered = 0;
+  state.pauseOffersShown = 0;
+  state.breaksTaken = 0;
+  populateQuestionSets();
+  showQuestion();
+}
+
 function renderBreathingVisual(snap: SignalSnapshot | null): void {
   const enabled = ($('breath-toggle') as HTMLInputElement).checked;
   const panel = $('breath-panel');
@@ -269,10 +310,7 @@ function renderBreathingVisual(snap: SignalSnapshot | null): void {
   panel.hidden = !enabled;
   shape.dataset.animate = 'false';
   if (!enabled || !snap) return;
-
-  const talking = snap.talking;
-  const stable = snap.validationOk && snap.breathingBrpm != null;
-  if (talking || !stable) {
+  if (snap.talking || !snap.validationOk || snap.breathingBrpm == null) {
     shape.style.removeProperty('transform');
     $('breath-caption').textContent = 'Breathing visual paused for now.';
     return;
@@ -288,113 +326,104 @@ function renderBreathingVisual(snap: SignalSnapshot | null): void {
   $('breath-caption').textContent = 'This visual follows detected breathing. You do not have to match it.';
 }
 
-function applyAdaptiveUi(): void {
-  if (state.manualOnly || !state.adaptiveEnabled) {
-    $('pause-cue').hidden = true;
+function applyAdaptiveUi(forcePauseCue = false): void {
+  if (state.manualOnly) {
+    $('pause-cue').hidden = !forcePauseCue && !state.manualPause;
     return;
   }
-  const load = physiologicalLoadElevated({
-    pulseBpm: state.lastSignal?.pulseBpm ?? null,
-    breathingBrpm: state.lastSignal?.breathingBrpm ?? null,
-    baseline: state.settings?.baseline ?? null,
-    talking: state.lastSignal?.talking ?? false,
-    validationOk: state.lastSignal?.validationOk ?? false,
-  });
+  const load =
+    state.adaptiveEnabled &&
+    physiologicalLoadElevated({
+      pulseBpm: state.lastSignal?.pulseBpm ?? null,
+      breathingBrpm: state.lastSignal?.breathingBrpm ?? null,
+      baseline: state.baseline,
+      talking: state.lastSignal?.talking ?? false,
+      validationOk: state.lastSignal?.validationOk ?? false,
+    });
   const ui = mergeAdaptiveState(state.manualPause, state.manualBreak, load);
   const showCue =
-    ui === 'pause-offered' &&
-    load &&
+    (forcePauseCue || ui === 'pause-offered') &&
+    (forcePauseCue || load) &&
     Date.now() > state.pauseCueDismissedUntil &&
     !state.manualBreak;
   const wasHidden = $('pause-cue').hidden;
   $('pause-cue').hidden = !showCue;
-  if (showCue && wasHidden) {
+  if (showCue && wasHidden && load) {
     state.pauseOffersShown += 1;
     announce('Safe to take a pause.');
   }
   renderBreathingVisual(state.lastSignal);
 }
 
-function onSignal(snap: SignalSnapshot): void {
-  state.lastSignal = snap;
+function metricSignal(
+  hasStable: boolean,
+  validationOk: boolean,
+  inWarmup: boolean,
+  paused: boolean,
+): SignalState {
+  if (paused) return 'paused';
+  if (!validationOk) return 'low-signal';
+  if (hasStable) return 'stable';
+  if (inWarmup) return 'warming-up';
+  return 'low-signal';
+}
 
-  if (snap.processingStatus === 2 || snap.processingStatus === 3) {
-    state.cameraUi = snap.processingStatus === 2 ? 'starting' : 'active';
+function startBaselineClock(): void {
+  stopBaselineClock();
+  state.baselineElapsedSec = 0;
+  state.baselineAcc = createBaselineAccumulator();
+  state.baselineTimer = setInterval(() => {
+    state.baselineElapsedSec += 1;
+    state.baselineAcc = recordBaselineSample(state.baselineAcc, null, null, 1);
+    updateBaselineUi();
+  }, 1000);
+}
+
+function stopBaselineClock(): void {
+  if (state.baselineTimer) {
+    clearInterval(state.baselineTimer);
+    state.baselineTimer = null;
   }
-  renderCameraUi(state.cameraUi);
+}
 
-  if (snap.simulated) {
-    $('simulated-badge').hidden = state.screen !== 'screen-practice';
-    setSignalBadge($('simulated-badge'), 'paused', 'Simulated signals (testing)');
-  } else {
-    $('simulated-badge').hidden = true;
-  }
-
-  if (state.screen === 'screen-baseline') {
-    const elapsed = snap.sessionElapsedSeconds;
-    $('baseline-time').textContent = formatClock(elapsed);
-    ($('baseline-progress') as HTMLProgressElement).value = Math.min(BASELINE_MAX_SECONDS, elapsed);
+function updateBaselineUi(): void {
+  const elapsed = state.baselineElapsedSec;
+  const snap = state.lastSignal;
+  $('baseline-time').textContent = formatClock(elapsed);
+  ($('baseline-progress') as HTMLProgressElement).value = Math.min(BASELINE_MAX_SECONDS, elapsed);
+  if (snap) {
     $('validation-hint-baseline').textContent = snap.validationHint;
     $('talking-baseline-hint').hidden = !snap.talking;
-
-    const pulseStable = snap.pulseBpm != null;
-    const breathStable = snap.breathingBrpm != null && !snap.talking;
     setSignalBadge(
       $('pulse-signal-badge'),
-      metricSignal(pulseStable, snap.validationOk, elapsed < PULSE_WARMUP_SECONDS, false),
+      metricSignal(snap.pulseBpm != null, snap.validationOk, elapsed < PULSE_WARMUP_SECONDS, false),
     );
     setSignalBadge(
       $('breath-signal-badge'),
       metricSignal(
-        breathStable,
+        snap.breathingBrpm != null,
         snap.validationOk,
         elapsed < BREATHING_WARMUP_SECONDS,
         snap.talking,
       ),
       snap.talking ? 'Measurement paused' : undefined,
     );
-    const overall: SignalState =
-      pulseStable && breathStable ? 'stable' : metricSignal(false, snap.validationOk, elapsed < 30, snap.talking);
-    setSignalBadge($('baseline-overall-signal'), overall);
-
-    state.baselineAcc = recordBaselineSample(
-      state.baselineAcc,
-      snap.pulseBpm,
-      shouldPauseBreathingEvaluation(snap.talking) ? null : snap.breathingBrpm,
-      0.5,
+    setSignalBadge(
+      $('baseline-overall-signal'),
+      metricSignal(snap.pulseBpm != null && snap.breathingBrpm != null, snap.validationOk, elapsed < 30, snap.talking),
     );
-
-    const ready = baselineReady(state.baselineAcc) && elapsed >= 45;
-    const timedOut = elapsed >= BASELINE_MAX_SECONDS;
-    if (timedOut && !ready) {
-      $('baseline-context-hint').textContent =
-        'Signal is not clear enough for a baseline yet. You can try again or continue without camera.';
-      ($('baseline-continue') as HTMLButtonElement).disabled = false;
-    } else {
-      $('baseline-context-hint').textContent = ready
-        ? 'Preparation complete. You can start practice when you like.'
-        : warmupMessage(elapsed);
-      ($('baseline-continue') as HTMLButtonElement).disabled = !ready && !timedOut;
-    }
   }
-
-  if (state.screen === 'screen-practice' && !state.manualOnly) {
-    $('validation-hint-practice').textContent = snap.validationHint;
-    const talking = snap.talking;
-    $('talking-badge-text').textContent = talking
-      ? 'Speaking · breathing measurement paused'
-      : 'You can start when ready.';
-    const badgeState: SignalState = talking
-      ? 'paused'
-      : metricSignal(
-          snap.pulseBpm != null || snap.breathingBrpm != null,
-          snap.validationOk,
-          snap.sessionElapsedSeconds < BREATHING_WARMUP_SECONDS,
-          false,
-        );
-    setSignalBadge($('practice-signal-badge'), badgeState);
-    applyAdaptiveUi();
-    renderBreathingVisual(snap);
+  const ready = baselineReady(state.baselineAcc, elapsed) && elapsed >= 45;
+  const timedOut = elapsed >= BASELINE_MAX_SECONDS;
+  if (timedOut && !ready) {
+    $('baseline-context-hint').textContent =
+      'Signal is not clear enough for a baseline yet. Try again or continue without camera.';
+    ($('baseline-continue') as HTMLButtonElement).disabled = false;
+  } else {
+    $('baseline-context-hint').textContent = ready
+      ? 'Preparation complete. You can start practice when you like.'
+      : warmupMessage(elapsed);
+    ($('baseline-continue') as HTMLButtonElement).disabled = !ready && !timedOut;
   }
 }
 
@@ -409,55 +438,63 @@ function warmupMessage(elapsed: number): string {
 }
 
 async function saveBaselineIfReady(): Promise<void> {
+  if (!baselineReady(state.baselineAcc)) return;
   const result = computeBaselineFromAccumulator(state.baselineAcc);
   if (!result) return;
   const baseline: PersonalBaseline = {
     ...result,
     capturedAt: new Date().toISOString(),
   };
-  await window.sela.saveBaseline(baseline);
-  if (state.settings) state.settings.baseline = baseline;
+  state.writeGeneration = await window.sela.getWriteGeneration();
+  state.baseline = await window.sela.saveBaseline(baseline, state.writeGeneration);
 }
 
 async function goManual(): Promise<void> {
-  if (await stopCameraFlow()) {
-    ($('camera-consent') as HTMLInputElement).checked = false;
-    syncConsentUi();
-    enterManualPractice();
-    showScreen('screen-practice');
-  }
+  await stopCameraFlow();
+  ($('camera-consent') as HTMLInputElement).checked = false;
+  await window.sela.setSessionConsent(false);
+  syncConsentUi();
+  if (!state.practiceInitialized) startPracticeSession();
+  enterManualPractice();
+  showScreen('screen-practice');
 }
 
 async function restScreen(): Promise<void> {
   state.previousScreen =
     state.screen === 'screen-baseline' ? 'screen-baseline' : 'screen-practice';
-  const wasCamera = state.controller.isCameraActive();
   if (!(await stopCameraFlow())) return;
   state.breaksTaken += 1;
   state.restStartedAt = Date.now();
-  $('resume-camera').hidden = !(wasCamera && ($('camera-consent') as HTMLInputElement).checked);
+  $('resume-camera').hidden = !($('camera-consent') as HTMLInputElement).checked;
   showScreen('screen-rest');
 }
 
 async function finishSession(): Promise<void> {
+  if (state.sessionFinalized) return;
+  state.sessionFinalized = true;
   await stopCameraFlow();
   const ended = Date.now();
-  const activeMs = ended - state.sessionStartedAt - state.sessionRestMs;
+  if (state.restStartedAt) {
+    state.sessionRestMs += ended - state.restStartedAt;
+    state.restStartedAt = 0;
+  }
+  const activeMs = Math.max(0, ended - state.sessionStartedAt - state.sessionRestMs);
+  const reflection = ($('reflection') as HTMLTextAreaElement).value.trim();
   const summary: SessionSummary = {
-    id: state.sessionIdStr,
-    startedAt: new Date(state.sessionStartedAt).toISOString(),
+    id: state.sessionIdStr || crypto.randomUUID(),
+    startedAt: new Date(state.sessionStartedAt || ended).toISOString(),
     endedAt: new Date(ended).toISOString(),
     questionSetId: state.questionSetId,
     questionsAnswered: state.questionsAnswered,
     pauseOffersShown: state.pauseOffersShown,
     breaksTaken: state.breaksTaken,
     paceUsed: currentPace(),
-    usedSimulatedSignals: Boolean(
-      ($('sim-toggle') as HTMLInputElement).checked || state.settings?.simulatedSignals,
-    ),
+    usedSimulatedSignals: ($('sim-toggle') as HTMLInputElement).checked,
     notes: 'You chose your pace. No fluency scores — only what you decided to practice.',
+    reflection: reflection || undefined,
   };
-  await window.sela.appendSession(summary);
+  state.writeGeneration = await window.sela.getWriteGeneration();
+  await window.sela.appendSession(summary, state.writeGeneration);
   $('summary-lead').textContent = summary.notes;
   $('summary-duration').textContent = formatDurationMs(activeMs);
   $('summary-questions').textContent = String(summary.questionsAnswered);
@@ -465,38 +502,19 @@ async function finishSession(): Promise<void> {
   showScreen('screen-summary');
 }
 
-function startPracticeSession(): void {
-  state.sessionIdStr = crypto.randomUUID();
-  state.sessionStartedAt = Date.now();
-  state.sessionRestMs = 0;
-  state.questionIndex = 0;
-  state.questionsAnswered = 0;
-  state.pauseOffersShown = 0;
-  state.breaksTaken = 0;
-  populateQuestionSets();
-  showQuestion();
-}
-
 async function beginBaseline(): Promise<void> {
-  state.baselineAcc = createBaselineAccumulator();
   const sim = ($('sim-toggle') as HTMLInputElement).checked;
-  state.settings = await window.sela.saveSettings({
-    consentGranted: true,
-    simulatedSignals: sim,
-  });
+  await persistSettings({ preferSimulatedSignals: sim });
+  await window.sela.setSessionConsent(($('camera-consent') as HTMLInputElement).checked);
   if (!sim) {
-    const keyInput = ($('api-key') as HTMLInputElement).value.trim();
-    if (keyInput && !state.hasEnvApiKey) {
-      state.apiKey = keyInput;
-      await window.sela.saveSettings({ apiKeyStored: keyInput });
-    }
-    if (state.apiKey) {
-      try {
-        const readiness = await window.sela.checkDeviceReadiness(state.apiKey);
-        announce(`Device readiness: ${readiness.verdict}`);
-      } catch {
-        /* optional */
+    const key = await resolveApiKeyForSession();
+    if (key) {
+      const readiness = await window.sela.checkDeviceReadiness(key);
+      if (readiness.verdict === 'blocked') {
+        showUiError('Device readiness blocked. You can retry or practice without camera.');
+        return;
       }
+      announce(`Device readiness: ${readiness.verdict}`);
     }
     if (!(await startCameraFlow())) {
       await goManual();
@@ -505,8 +523,64 @@ async function beginBaseline(): Promise<void> {
   } else {
     await startCameraFlow();
   }
-  showShell(true);
   showScreen('screen-baseline');
+}
+
+function resetAppAfterDelete(): void {
+  state.controller.clearSecrets();
+  state.lastSignal = null;
+  state.baseline = null;
+  state.baselineAcc = createBaselineAccumulator();
+  state.baselineElapsedSec = 0;
+  state.practiceInitialized = false;
+  state.sessionFinalized = false;
+  state.restStartedAt = 0;
+  ($('api-key') as HTMLInputElement).value = '';
+  ($('camera-consent') as HTMLInputElement).checked = false;
+  ($('sim-toggle') as HTMLInputElement).checked = false;
+  ($('reflection') as HTMLTextAreaElement).value = '';
+  syncConsentUi();
+  window.speechSynthesis?.cancel();
+  enterManualPractice();
+  showScreen('screen-consent');
+}
+
+function onSignal(snap: SignalSnapshot): void {
+  state.lastSignal = snap;
+  syncCameraUiFromPhase(snap.cameraPhase);
+
+  if (snap.lastSdkError && snap.cameraPhase === 'error') {
+    showUiError(snap.lastSdkError);
+  }
+
+  $('simulated-badge').hidden = !(state.screen === 'screen-practice' && snap.simulated);
+
+  if (state.screen === 'screen-baseline' && snap) {
+    state.baselineAcc = recordBaselineSample(
+      state.baselineAcc,
+      snap.pulseBpm,
+      shouldPauseBreathingEvaluation(snap.talking) ? null : snap.breathingBrpm,
+      0,
+    );
+    updateBaselineUi();
+  }
+
+  if (state.screen === 'screen-practice' && !state.manualOnly) {
+    $('validation-hint-practice').textContent = snap.validationHint;
+    $('talking-badge-text').textContent = snap.talking
+      ? 'Speaking · breathing measurement paused'
+      : 'You can start when ready.';
+    setSignalBadge(
+      $('practice-signal-badge'),
+      metricSignal(
+        snap.pulseBpm != null || snap.breathingBrpm != null,
+        snap.validationOk,
+        snap.sessionElapsedSeconds < BREATHING_WARMUP_SECONDS,
+        snap.talking,
+      ),
+    );
+    applyAdaptiveUi();
+  }
 }
 
 function wireUi(): void {
@@ -520,49 +594,51 @@ function wireUi(): void {
     if (!($('camera-consent') as HTMLInputElement).checked) await stopCameraFlow();
   });
 
-  $('start-preview').addEventListener('click', () => void startCameraFlow());
-  $('start-baseline').addEventListener('click', () => void beginBaseline());
+  $('start-preview').addEventListener('click', () => void runUiAction('Preview', async () => { await startCameraFlow(); }));
+  $('start-baseline').addEventListener('click', () => void runUiAction('Baseline', () => beginBaseline()));
 
-  $('start-manual').addEventListener('click', async () => {
-    const sim = ($('sim-toggle') as HTMLInputElement).checked;
-    state.settings = await window.sela.saveSettings({
-      consentGranted: false,
-      simulatedSignals: sim,
-    });
-    state.adaptiveEnabled = false;
-    await stopCameraFlow();
-    startPracticeSession();
-    enterManualPractice();
-    showShell(true);
-    showScreen('screen-practice');
-  });
-
-  $('baseline-continue').addEventListener('click', async () => {
-    await saveBaselineIfReady();
-    if (state.controller.isCameraActive() || ($('sim-toggle') as HTMLInputElement).checked) {
-      enterCameraPractice();
-      state.adaptiveEnabled = ($('adaptive-toggle') as HTMLInputElement).checked;
-    } else {
+  $('start-manual').addEventListener('click', () =>
+    void runUiAction('Manual practice', async () => {
+      await persistSettings({
+        preferSimulatedSignals: ($('sim-toggle') as HTMLInputElement).checked,
+      });
+      await stopCameraFlow();
+      await window.sela.setSessionConsent(false);
+      startPracticeSession();
       enterManualPractice();
-    }
-    startPracticeSession();
-    if (!state.manualOnly) void startCameraFlow();
-    showScreen('screen-practice');
-  });
+      showScreen('screen-practice');
+    }),
+  );
+
+  $('btn-open-register').addEventListener('click', () =>
+    void window.sela.openExternal(REGISTER_URL),
+  );
+
+  $('baseline-continue').addEventListener('click', () =>
+    void runUiAction('Start practice', async () => {
+      await saveBaselineIfReady();
+      const sim = ($('sim-toggle') as HTMLInputElement).checked;
+      if (state.controller.isCameraActive() || sim) {
+        enterCameraPractice();
+        state.adaptiveEnabled = ($('adaptive-toggle') as HTMLInputElement).checked;
+      } else {
+        enterManualPractice();
+      }
+      startPracticeSession();
+      if (!state.manualOnly) await startCameraFlow();
+      showScreen('screen-practice');
+    }),
+  );
 
   $('btn-next-question').addEventListener('click', () => {
     state.questionsAnswered += 1;
     state.questionIndex += 1;
-    const set = QUESTION_SETS[state.questionSetId];
-    if (state.questionIndex >= set.questions.length) void finishSession();
-    else showQuestion();
+    showQuestion();
   });
 
   $('btn-skip-question').addEventListener('click', () => {
     state.questionIndex += 1;
-    const set = QUESTION_SETS[state.questionSetId];
-    if (state.questionIndex >= set.questions.length) void finishSession();
-    else showQuestion();
+    showQuestion();
   });
 
   $('btn-prev-question').addEventListener('click', () => {
@@ -575,14 +651,13 @@ function wireUi(): void {
   $('btn-pause').addEventListener('click', () => {
     state.manualPause = true;
     state.pauseOffersShown += 1;
-    applyAdaptiveUi();
+    applyAdaptiveUi(true);
+    announce('Pause noted. Take your time.');
   });
 
   $('btn-thinking').addEventListener('click', () => {
-    state.manualExtraThinking = true;
-    const pace = currentPace();
-    const delay = nextQuestionDelayMs(pace, false, true);
-    announce(`Extra thinking time noted (${Math.round(delay / 1000)}s before a suggested next step).`);
+    const delay = nextQuestionDelayMs(currentPace(), false, true);
+    announce(`Extra thinking time noted (about ${Math.round(delay / 1000)} seconds).`);
   });
 
   $('qset').addEventListener('change', () => {
@@ -591,16 +666,12 @@ function wireUi(): void {
     showQuestion();
   });
 
-  $('read-aloud').addEventListener('change', async () => {
-    state.settings = await window.sela.saveSettings({
-      readAloud: ($('read-aloud') as HTMLInputElement).checked,
-    });
-  });
+  $('read-aloud').addEventListener('change', () =>
+    void persistSettings({ readAloud: ($('read-aloud') as HTMLInputElement).checked }),
+  );
 
   document.querySelectorAll<HTMLInputElement>('input[name="tempo"]').forEach((input) => {
-    input.addEventListener('change', async () => {
-      state.settings = await window.sela.saveSettings({ pace: currentPace() });
-    });
+    input.addEventListener('change', () => void persistSettings({ pace: currentPace() }));
   });
 
   $('adaptive-toggle').addEventListener('change', () => {
@@ -616,34 +687,50 @@ function wireUi(): void {
 
   $('toggle-preview').addEventListener('click', () => {
     const video = $('practice-preview');
-    video.hidden = !video.hidden;
-    $('toggle-preview').textContent = video.hidden ? 'Show preview' : 'Hide preview';
+    const hidden = !video.hidden;
+    video.hidden = hidden;
+    $('toggle-preview').textContent = hidden ? 'Show preview' : 'Hide preview';
+    $('toggle-preview').setAttribute('aria-expanded', String(!hidden));
   });
 
   $('breath-toggle').addEventListener('change', () => renderBreathingVisual(state.lastSignal));
 
-  $('finish-session').addEventListener('click', () => void finishSession());
+  $('finish-session').addEventListener('click', () => void runUiAction('End session', () => finishSession()));
+
   $('resume-manual').addEventListener('click', () => {
-    if (state.restStartedAt) state.sessionRestMs += Date.now() - state.restStartedAt;
+    if (state.restStartedAt) {
+      state.sessionRestMs += Date.now() - state.restStartedAt;
+      state.restStartedAt = 0;
+    }
+    if (!state.practiceInitialized) startPracticeSession();
     enterManualPractice();
     showScreen(state.previousScreen === 'screen-baseline' ? 'screen-practice' : state.previousScreen);
   });
-  $('resume-camera').addEventListener('click', async () => {
-    if (state.restStartedAt) state.sessionRestMs += Date.now() - state.restStartedAt;
-    if (await startCameraFlow()) {
-      enterCameraPractice();
-      setSignalBadge($('practice-signal-badge'), 'warming-up');
-      showScreen(state.previousScreen === 'screen-baseline' ? 'screen-practice' : state.previousScreen);
-    }
-  });
 
-  $('new-session').addEventListener('click', async () => {
-    await stopCameraFlow();
-    ($('camera-consent') as HTMLInputElement).checked = false;
-    ($('reflection') as HTMLTextAreaElement).value = '';
-    syncConsentUi();
-    showScreen('screen-consent');
-  });
+  $('resume-camera').addEventListener('click', () =>
+    void runUiAction('Resume camera', async () => {
+      if (state.restStartedAt) {
+        state.sessionRestMs += Date.now() - state.restStartedAt;
+        state.restStartedAt = 0;
+      }
+      if (await startCameraFlow()) {
+        enterCameraPractice();
+        setSignalBadge($('practice-signal-badge'), 'warming-up');
+        showScreen(state.previousScreen === 'screen-baseline' ? 'screen-practice' : state.previousScreen);
+      }
+    }),
+  );
+
+  $('new-session').addEventListener('click', () =>
+    void runUiAction('New session', async () => {
+      await stopCameraFlow();
+      ($('camera-consent') as HTMLInputElement).checked = false;
+      ($('reflection') as HTMLTextAreaElement).value = '';
+      state.practiceInitialized = false;
+      syncConsentUi();
+      showScreen('screen-consent');
+    }),
+  );
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   motionQuery.addEventListener('change', () => renderBreathingVisual(state.lastSignal));
@@ -651,39 +738,47 @@ function wireUi(): void {
     const checked = (event.target as HTMLInputElement).checked;
     if (checked) document.documentElement.dataset.motion = 'reduce';
     else delete document.documentElement.dataset.motion;
+    void persistSettings({ preferReducedMotion: checked });
     renderBreathingVisual(state.lastSignal);
   });
 
   $('theme-dark').addEventListener('change', (event) => {
-    if ((event.target as HTMLInputElement).checked) document.documentElement.dataset.theme = 'dark';
+    const checked = (event.target as HTMLInputElement).checked;
+    if (checked) document.documentElement.dataset.theme = 'dark';
     else delete document.documentElement.dataset.theme;
+    void persistSettings({ preferDarkTheme: checked });
   });
 
-  document.addEventListener('click', async (event) => {
+  document.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
-    if (!button) return;
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
     const action = button.dataset.action;
     if (action === 'stop-camera') {
-      if (state.cameraUi === 'off') return;
-      const stopped = await stopCameraFlow();
-      if (stopped) {
-        ($('camera-consent') as HTMLInputElement).checked = false;
-        syncConsentUi();
-        if (state.screen === 'screen-practice') enterManualPractice();
-        if (state.screen === 'screen-rest') $('resume-camera').hidden = true;
-      }
+      void runUiAction('Stop camera', async () => {
+        const stopped = await stopCameraFlow();
+        if (stopped) {
+          ($('camera-consent') as HTMLInputElement).checked = false;
+          await window.sela.setSessionConsent(false);
+          syncConsentUi();
+          if (state.screen === 'screen-practice') enterManualPractice();
+          if (state.screen === 'screen-rest') $('resume-camera').hidden = true;
+          if (state.screen === 'screen-baseline') {
+            announce('Camera stopped. You can continue without camera or go back to setup.');
+          }
+        }
+      });
     } else if (action === 'open-delete') {
-      state.deleteTrigger = button;
       $('delete-error').hidden = true;
       ($('delete-dialog') as HTMLDialogElement).showModal();
       $('delete-cancel').focus();
     } else if (action === 'rest') {
-      await restScreen();
+      void runUiAction('Break', () => restScreen());
     } else if (action === 'manual') {
-      await goManual();
+      void runUiAction('Manual mode', () => goManual());
     } else if (action === 'finish') {
-      if (state.restStartedAt) state.sessionRestMs += Date.now() - state.restStartedAt;
-      await finishSession();
+      void runUiAction('Finish', () => finishSession());
+    } else if (action === 'open-register') {
+      void window.sela.openExternal(REGISTER_URL);
     }
   });
 
@@ -695,69 +790,44 @@ function wireUi(): void {
   });
 
   const dialog = $('delete-dialog') as HTMLDialogElement;
+  let deleteTrigger: HTMLElement | null = null;
   $('delete-cancel').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
-    if (state.deleteTrigger?.isConnected && !state.deleteTrigger.closest('[hidden]')) {
-      state.deleteTrigger.focus();
-    }
+    if (deleteTrigger?.isConnected) deleteTrigger.focus();
+    deleteTrigger = null;
   });
-  $('delete-confirm').addEventListener('click', async () => {
-    const confirmBtn = $('delete-confirm') as HTMLButtonElement;
-    confirmBtn.disabled = true;
-    ($('delete-cancel') as HTMLButtonElement).disabled = true;
-    try {
-      if (!(await stopCameraFlow())) throw new Error('camera');
-      await window.sela.deleteAllLocalData();
-      await refreshBootstrap();
-      ($('camera-consent') as HTMLInputElement).checked = false;
-      ($('reflection') as HTMLTextAreaElement).value = '';
-      syncConsentUi();
-      enterManualPractice();
-      state.deleteTrigger = null;
-      dialog.close();
-      showScreen('screen-consent');
-      announce('Local data deleted.');
-    } catch {
-      $('delete-error').textContent = 'Deletion did not finish. Check the camera and try again.';
-      $('delete-error').hidden = false;
-    } finally {
-      confirmBtn.disabled = false;
-      ($('delete-cancel') as HTMLButtonElement).disabled = false;
-    }
+  document.querySelectorAll('[data-action="open-delete"]').forEach((el) => {
+    el.addEventListener('click', () => {
+      deleteTrigger = el as HTMLElement;
+    });
   });
+
+  $('delete-confirm').addEventListener('click', () =>
+    void runUiAction('Delete data', async () => {
+      const confirmBtn = $('delete-confirm') as HTMLButtonElement;
+      confirmBtn.disabled = true;
+      ($('delete-cancel') as HTMLButtonElement).disabled = true;
+      try {
+        if (!(await stopCameraFlow())) throw new Error('Camera still stopping.');
+        state.writeGeneration = await window.sela.deleteAllLocalData();
+        await refreshBootstrap();
+        resetAppAfterDelete();
+        dialog.close();
+        announce('Local data deleted.');
+      } finally {
+        confirmBtn.disabled = false;
+        ($('delete-cancel') as HTMLButtonElement).disabled = false;
+      }
+    }),
+  );
 }
 
-state.controller.onSignals((snap) => {
-  if (snap.processingStatus === 2) state.cameraUi = 'starting';
-  else if (snap.processingStatus === 3) state.cameraUi = 'active';
-  else if (snap.processingStatus === 4) state.cameraUi = 'stopping';
-  else if (state.controller.isCameraActive() || snap.simulated) state.cameraUi = 'active';
-  else if (!state.controller.isCameraActive() && state.cameraUi !== 'stopping' && state.cameraUi !== 'error') {
-    state.cameraUi = 'off';
-  }
-  onSignal(snap);
-});
+state.controller.onSignals(onSignal);
 
 void (async () => {
   wireUi();
-  await refreshBootstrap();
-  if (state.settings?.pace) {
-    const pace = state.settings.pace;
-    const radio = document.querySelector<HTMLInputElement>(`input[name="tempo"][value="${pace}"]`);
-    if (radio) radio.checked = true;
-  }
-  ($('read-aloud') as HTMLInputElement).checked = state.settings?.readAloud ?? false;
-  if (state.settings?.consentGranted) {
-    showShell(true);
-    if (state.settings.baseline) {
-      state.manualOnly = false;
-      startPracticeSession();
-      enterCameraPractice();
-      showScreen('screen-practice');
-    } else {
-      showScreen('screen-baseline');
-    }
-  } else {
+  await runUiAction('Startup', async () => {
+    await refreshBootstrap();
     showScreen('screen-consent');
-  }
+  });
 })();
