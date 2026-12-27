@@ -46,6 +46,29 @@ describe('atomic storage and deletion generation', () => {
     expect(fs.existsSync(path.join(root, 'quarantine'))).toBe(true);
   });
 
+  it('updates session reflection in place', () => {
+    const store = tempStore();
+    const gen = store.getDeletionGeneration();
+    store.appendSession(
+      {
+        id: 'sess-1',
+        startedAt: new Date().toISOString(),
+        endedAt: new Date().toISOString(),
+        questionSetId: 'introduction',
+        questionsAnswered: 1,
+        pauseOffersShown: 0,
+        breaksTaken: 0,
+        paceUsed: 'unhurried',
+        usedSimulatedSignals: true,
+        notes: 'ok',
+      },
+      gen,
+    );
+    expect(store.updateSessionReflection('sess-1', 'remember this', gen)).toBe(true);
+    const sessions = store.loadSessions();
+    expect(sessions[0]?.reflection).toBe('remember this');
+  });
+
   it('stores baseline in a single file', () => {
     const store = tempStore();
     const gen = store.getDeletionGeneration();

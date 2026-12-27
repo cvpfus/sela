@@ -147,6 +147,20 @@ export class LocalDataStore {
     atomicWriteJson(this.pathFor(SESSIONS_FILE), sessions);
   }
 
+  updateSessionReflection(sessionId: string, reflection: string, writeGen: number): boolean {
+    this.assertWritable(writeGen);
+    const sessions = this.loadSessions();
+    const idx = sessions.findIndex((s) => s.id === sessionId);
+    if (idx < 0) return false;
+    const trimmed = reflection.trim();
+    const next = { ...sessions[idx] };
+    if (trimmed) next.reflection = trimmed.slice(0, 4000);
+    else delete next.reflection;
+    sessions[idx] = next;
+    atomicWriteJson(this.pathFor(SESSIONS_FILE), sessions);
+    return true;
+  }
+
   saveApiKey(apiKey: string, writeGen: number): void {
     this.assertWritable(writeGen);
     let payload: { apiKeyEnc: string; plainFallback?: boolean };

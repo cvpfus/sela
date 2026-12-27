@@ -25,6 +25,7 @@ declare global {
       saveBaseline(baseline: PersonalBaseline, writeGen: number): Promise<PersonalBaseline>;
       appendSession(summary: SessionSummary, writeGen: number): Promise<boolean>;
       loadSessions(): Promise<SessionSummary[]>;
+      updateSessionReflection(id: string, reflection: string, writeGen: number): Promise<boolean>;
       deleteAllLocalData(): Promise<number>;
       getWriteGeneration(): Promise<number>;
       checkDeviceReadiness(apiKey: string): Promise<{ verdict: string }>;

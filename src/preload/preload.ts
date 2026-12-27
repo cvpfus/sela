@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld('sela', {
   appendSession: (summary: SessionSummary, writeGen: number) =>
     ipcRenderer.invoke('sela:append-session', summary, writeGen) as Promise<boolean>,
   loadSessions: () => ipcRenderer.invoke('sela:load-sessions') as Promise<SessionSummary[]>,
+  updateSessionReflection: (id: string, reflection: string, writeGen: number) =>
+    ipcRenderer.invoke('sela:update-session-reflection', id, reflection, writeGen) as Promise<boolean>,
   deleteAllLocalData: () => ipcRenderer.invoke('sela:delete-all-data') as Promise<number>,
   getWriteGeneration: () => ipcRenderer.invoke('sela:get-write-generation') as Promise<number>,
   checkDeviceReadiness: (apiKey: string) =>

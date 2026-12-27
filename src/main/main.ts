@@ -119,6 +119,15 @@ function registerIpc(): void {
     return store.loadSessions();
   });
 
+  ipcMain.handle('sela:update-session-reflection', (event, id: unknown, reflection: unknown, writeGen: unknown) => {
+    assertTrusted(event);
+    if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid session id.');
+    if (typeof reflection !== 'string' || reflection.length > 4000) throw new Error('Invalid reflection.');
+    const gen = Number(writeGen);
+    if (!Number.isFinite(gen)) throw new Error('Invalid write generation.');
+    return store.updateSessionReflection(id, reflection, gen);
+  });
+
   ipcMain.handle('sela:delete-all-data', (event) => {
     assertTrusted(event);
     sessionCameraConsent = false;

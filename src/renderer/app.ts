@@ -156,6 +156,13 @@ async function persistSettings(partial: Partial<AppSettings>): Promise<void> {
   state.settings = await window.sela.saveSettings(partial, state.writeGeneration);
 }
 
+async function persistSummaryReflection(): Promise<void> {
+  if (!state.sessionIdStr || state.screen !== 'screen-summary') return;
+  const reflection = ($('reflection') as HTMLTextAreaElement).value;
+  state.writeGeneration = await window.sela.getWriteGeneration();
+  await window.sela.updateSessionReflection(state.sessionIdStr, reflection, state.writeGeneration);
+}
+
 async function resolveApiKeyForSession(): Promise<string> {
   if (!state.hasEnvApiKey) {
     const typed = ($('api-key') as HTMLInputElement).value.trim();
@@ -521,8 +528,9 @@ async function beginBaseline(): Promise<void> {
       await goManual();
       return;
     }
-  } else {
-    await startCameraFlow();
+  } else if (!(await startCameraFlow())) {
+    showUiError('Simulated signals could not start. Try again or practice without camera.');
+    return;
   }
   showScreen('screen-baseline');
 }
@@ -723,8 +731,13 @@ function wireUi(): void {
     }),
   );
 
+  $('reflection').addEventListener('blur', () =>
+    void runUiAction('Save reflection', () => persistSummaryReflection()),
+  );
+
   $('new-session').addEventListener('click', () =>
     void runUiAction('New session', async () => {
+      await persistSummaryReflection();
       await stopCameraFlow();
       ($('camera-consent') as HTMLInputElement).checked = false;
       ($('reflection') as HTMLTextAreaElement).value = '';
