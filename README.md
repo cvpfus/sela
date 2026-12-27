@@ -14,8 +14,8 @@ Built for the **DEV.to Presage SmartSpectra SDK Challenge: Round Two** (category
 ## Quick start
 
 ```bash
-git clone https://origin.cursor.com/git/salaman1mgl/tmp-6af0029c0f1c62ab.git
-cd tmp-6af0029c0f1c62ab   # rename after publish-repo
+git clone https://github.com/cvpfus/sela.git
+cd sela
 cp .env.example .env
 # Edit .env and set SMARTSPECTRA_API_KEY=...
 

@@ -23,7 +23,7 @@ It reads **pulse rate**, **breathing rate**, **chest breathing waveform**, and *
 ## Demo
 
 - **Video:** [Link to your YouTube/Loom demo]
-- **Repository:** [Public repo URL after `publish-repo`]
+- **Repository:** [github.com/cvpfus/sela](https://github.com/cvpfus/sela)
 
 ## Who it’s for
 
