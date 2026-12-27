@@ -12,13 +12,8 @@ export const PULSE_WARMUP_SECONDS = 12;
 export const BREATHING_WARMUP_SECONDS = 30;
 export const BASELINE_TARGET_SECONDS = 50;
 
-/** Validation codes that mean measurement can proceed with guidance. */
-const WARN_ONLY_CODES = new Set<number>([
-  ValidationCode.kCameraTuning,
-]);
-
-export function isValidationAcceptable(code: number): boolean {
-  return code === ValidationCode.kOk || WARN_ONLY_CODES.has(code);
+export function isValidationAcceptable(code: number | null | undefined): boolean {
+  return code === ValidationCode.kOk;
 }
 
 export interface MeasurementLike {
@@ -31,14 +26,31 @@ export interface DetectionLike {
   stable?: boolean | null;
 }
 
-/** Keep only stable scalar measurements when validation is acceptable. */
+function finitePositive(n: number): boolean {
+  return Number.isFinite(n) && n > 0;
+}
+
+/** Keep only stable scalar measurements when validation is kOk. */
 export function acceptStableMeasurement(
   m: MeasurementLike | null | undefined,
   validationOk: boolean,
 ): number | null {
   if (!validationOk || !m || m.value == null) return null;
   if (m.stable !== true) return null;
-  return m.value;
+  const v = m.value;
+  if (!finitePositive(v)) return null;
+  return v;
+}
+
+export function acceptStableChestValue(
+  m: MeasurementLike | null | undefined,
+  validationOk: boolean,
+): number | null {
+  if (!validationOk || !m || m.value == null) return null;
+  if (m.stable !== true) return null;
+  const v = m.value;
+  if (!Number.isFinite(v)) return null;
+  return v;
 }
 
 export function lastArrayValue<T>(arr: T[] | null | undefined): T | null {
@@ -46,9 +58,18 @@ export function lastArrayValue<T>(arr: T[] | null | undefined): T | null {
   return arr[arr.length - 1] ?? null;
 }
 
-export function isTalkingStable(talking: DetectionLike | null | undefined, validationOk: boolean): boolean {
-  if (!validationOk || !talking) return false;
-  return talking.stable === true && talking.detected === true;
+/**
+ * Talking latch: once speaking is detected, pause breathing eval until a stable not-detected sample.
+ */
+export function updateTalkingLatch(
+  previous: boolean,
+  talking: DetectionLike | null | undefined,
+  validationOk: boolean,
+): boolean {
+  if (!validationOk || !talking) return previous;
+  if (talking.detected === true) return true;
+  if (talking.stable === true && talking.detected === false) return false;
+  return previous;
 }
 
 /** Breathing rate evaluation must pause while the user is speaking. */
