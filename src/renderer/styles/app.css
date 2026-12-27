@@ -209,3 +209,11 @@ h1:focus-visible { outline: var(--sela-focus-width) solid var(--sela-focus-color
   .sela-choice:has(input:checked) { border: 2px solid Highlight; }
   :focus-visible { outline: 3px solid Highlight; box-shadow: none; }
 }
+
+.sela-toast-error {
+  position: fixed;
+  bottom: var(--sela-space-4);
+  left: var(--sela-space-4);
+  max-width: 24rem;
+  z-index: var(--sela-z-toast);
+}

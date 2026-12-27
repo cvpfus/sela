@@ -15,7 +15,7 @@
     <a class="sela-skip" href="#main">Skip to content</a>
 
     <div class="sela-app" id="sela-app-root">
-      <header class="sela-header" id="global-header" hidden>
+      <header class="sela-header" id="global-header">
         <div class="sela-brand-group">
           <span class="sela-brand">Sela</span>
           <span class="sela-step" id="step-label">Step 1 of 4 · Setup</span>
@@ -61,8 +61,9 @@
                   <input class="sela-input" id="api-key" type="password" autocomplete="off" />
                 </label>
                 <p class="sela-muted">
-                  Register at
-                  <a href="https://physiology.presagetech.com/auth/register">physiology.presagetech.com</a>
+                  <button class="sela-btn" type="button" data-action="open-register" id="btn-open-register">
+                    Register for an API key
+                  </button>
                   — promo <strong>PRESAGEDEV26</strong>
                 </p>
                 <label class="sela-choice" for="camera-consent">
@@ -339,8 +340,8 @@
         </section>
       </main>
 
-      <footer class="sela-footer" id="global-footer" hidden>
-        <div class="sela-stack" style="gap: var(--sela-space-2); flex-direction: row; flex-wrap: wrap">
+      <footer class="sela-footer" id="global-footer">
+        <div class="sela-actions" style="flex-wrap: wrap">
           <label class="sela-toggle"
             ><input type="checkbox" id="reduce-motion" /> Reduce motion</label
           >
@@ -378,6 +379,7 @@
     </dialog>
 
     <div class="sela-sr-only" id="announcer" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="sela-card sela-toast-error" id="ui-error" role="alert" hidden></div>
 
     <script src="app.bundle.js"></script>
   </body>
