@@ -32,4 +32,6 @@ export interface AppSettings {
   preferSimulatedSignals: boolean;
   preferDarkTheme: boolean;
   preferReducedMotion: boolean;
+  /** When true, do not decode camera into <video> during live capture (saves CPU). */
+  preferLowCpuPreview: boolean;
 }

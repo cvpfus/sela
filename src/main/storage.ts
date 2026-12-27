@@ -91,6 +91,7 @@ export class LocalDataStore {
       preferSimulatedSignals: false,
       preferDarkTheme: false,
       preferReducedMotion: false,
+      preferLowCpuPreview: false,
     };
   }
 

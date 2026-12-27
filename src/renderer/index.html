@@ -48,6 +48,7 @@
           </ul>
           <div class="sela-actions">
             <button class="sela-btn sela-btn--primary" type="button" id="retry-camera">Retry camera</button>
+            <button class="sela-btn" type="button" id="low-cpu-mode">Low-CPU mode (hide preview)</button>
             <button class="sela-btn" type="button" data-action="manual" id="low-fps-manual">Continue without camera</button>
           </div>
         </aside>
@@ -247,6 +248,8 @@
                 <button class="sela-btn" id="toggle-preview" type="button" aria-controls="practice-preview">
                   Hide preview
                 </button>
+                <button class="sela-btn" type="button" id="toggle-low-cpu">Low-CPU mode (hide preview)</button>
+                <p class="sela-muted" data-low-cpu-preview hidden>Preview hidden (Low-CPU mode). Measurement continues.</p>
                 <p class="sela-muted" id="practice-preview-help">Camera stays on while preview is hidden.</p>
                 <label class="sela-toggle"
                   ><input type="checkbox" id="breath-toggle" aria-controls="breath-panel" /> Show breathing
@@ -359,6 +362,9 @@
 
       <footer class="sela-footer" id="global-footer">
         <div class="sela-actions" style="flex-wrap: wrap">
+          <label class="sela-toggle"
+            ><input type="checkbox" id="low-cpu-preview" /> Low-CPU mode (hide live preview)</label
+          >
           <label class="sela-toggle"
             ><input type="checkbox" id="reduce-motion" /> Reduce motion</label
           >

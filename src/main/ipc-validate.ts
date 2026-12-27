@@ -33,6 +33,7 @@ export function parsePartialSettings(raw: unknown): Partial<AppSettings> {
   if ('preferSimulatedSignals' in raw) out.preferSimulatedSignals = Boolean(raw.preferSimulatedSignals);
   if ('preferDarkTheme' in raw) out.preferDarkTheme = Boolean(raw.preferDarkTheme);
   if ('preferReducedMotion' in raw) out.preferReducedMotion = Boolean(raw.preferReducedMotion);
+  if ('preferLowCpuPreview' in raw) out.preferLowCpuPreview = Boolean(raw.preferLowCpuPreview);
   return out;
 }
 

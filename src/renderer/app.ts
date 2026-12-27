@@ -79,6 +79,10 @@ const state = {
   practiceInitialized: false,
   lastSignalAt: 0,
   cameraStats: { width: 0, height: 0, fps: 0 },
+  sdkDeliveryFps: 0,
+  lastSignalUiMs: 0,
+  lastStatsUiMs: 0,
+  lowCpuAutoTripped: false,
 };
 
 const STEP_LABELS: Record<ScreenId, string> = {
@@ -156,6 +160,8 @@ async function refreshBootstrap(): Promise<void> {
   ($('read-aloud') as HTMLInputElement).checked = boot.settings.readAloud;
   ($('theme-dark') as HTMLInputElement).checked = boot.settings.preferDarkTheme;
   ($('reduce-motion') as HTMLInputElement).checked = boot.settings.preferReducedMotion;
+  ($('low-cpu-preview') as HTMLInputElement).checked = boot.settings.preferLowCpuPreview;
+  applyLowCpuPreview(boot.settings.preferLowCpuPreview, false);
   if (boot.settings.preferDarkTheme) document.documentElement.dataset.theme = 'dark';
   if (boot.settings.preferReducedMotion) document.documentElement.dataset.motion = 'reduce';
   const pace = boot.settings.pace;
@@ -195,6 +201,31 @@ function syncConsentUi(): void {
 
 function syncCameraUiFromPhase(phase: CameraPhase): void {
   renderCameraUi(phaseToCameraUi(phase));
+  const live = phase === 'live' || phase === 'starting';
+  if (live) document.documentElement.dataset.capture = 'active';
+  else delete document.documentElement.dataset.capture;
+}
+
+function applyLowCpuPreview(enabled: boolean, persist: boolean): void {
+  state.controller.setLowCpuPreview(enabled);
+  ($('low-cpu-preview') as HTMLInputElement).checked = enabled;
+  if (persist) void persistSettings({ preferLowCpuPreview: enabled });
+  refreshCameraPreviewAndStats();
+}
+
+function maybeAutoLowCpuPreview(): void {
+  if (state.controller.isLowCpuPreview() || state.lowCpuAutoTripped) return;
+  const phase = state.controller.getCameraPhase();
+  if (phase !== 'live' && phase !== 'starting') return;
+  const camFps = state.cameraStats.fps;
+  const sdkFps = state.sdkDeliveryFps;
+  const previewLikelyCostly = camFps >= MIN_MEASUREMENT_FPS && sdkFps > 0 && sdkFps < MIN_MEASUREMENT_FPS;
+  const cameraStruggling = camFps > 0 && camFps < MIN_MEASUREMENT_FPS;
+  if (previewLikelyCostly || cameraStruggling) {
+    state.lowCpuAutoTripped = true;
+    applyLowCpuPreview(true, false);
+    announce('Low-CPU mode enabled — live preview hidden to help frame rate.');
+  }
 }
 
 function clearVideoPreviews(): void {
@@ -215,38 +246,52 @@ function refreshCameraPreviewAndStats(): void {
   const phase = state.controller.getCameraPhase();
   if (phase === 'live' || phase === 'starting') {
     const video = state.controller.refreshPreviewAttachment();
+    fpsMonitor.stop();
     if (video) {
       fpsMonitor.watch(video, (stats) => {
         state.cameraStats = stats;
+        maybeAutoLowCpuPreview();
         updateCameraStatsDisplay();
       });
-      return;
+    } else if (state.controller.isLowCpuPreview()) {
+      updateCameraStatsDisplay();
     }
+    return;
   }
-  if (phase !== 'live' && phase !== 'starting') {
-    fpsMonitor.stop();
-    hideCameraStats();
-  }
+  fpsMonitor.stop();
+  hideCameraStats();
 }
 
 function updateCameraStatsDisplay(): void {
+  const now = performance.now();
+  if (state.lastStatsUiMs > 0 && now - state.lastStatsUiMs < 250) return;
+  state.lastStatsUiMs = now;
+
   const phase = state.controller.getCameraPhase();
   if (phase !== 'live' && phase !== 'starting' && phase !== 'simulated') {
     hideCameraStats();
     return;
   }
   const { width, height, fps } = state.cameraStats;
-  if (!width && !fps && phase !== 'simulated') {
+  const sdkFps = state.sdkDeliveryFps;
+  if (!width && !fps && !sdkFps && phase !== 'simulated') {
     hideCameraStats();
     return;
   }
   let line = '';
   if (phase === 'simulated') {
     line = 'Simulated signals · no live camera';
-  } else if (width > 0) {
-    line = `${width}×${height} · ${fps > 0 ? `${fps} fps` : 'measuring fps…'}`;
-    if (fps > 0 && fps < MIN_MEASUREMENT_FPS) {
-      line += ' · SmartSpectra needs about 25 fps for stable measurement';
+  } else if (width > 0 || fps > 0 || sdkFps > 0) {
+    const camPart = width > 0 ? `${width}×${height}` : 'camera active';
+    const camFpsPart = fps > 0 ? `${fps} fps` : 'measuring camera fps…';
+    const sdkPart = sdkFps > 0 ? ` · SDK ${sdkFps} fps` : '';
+    line = `${camPart} · ${camFpsPart}${sdkPart}`;
+    if (state.controller.isLowCpuPreview()) {
+      line += ' · Low-CPU preview off';
+    }
+    const bottleneck = sdkFps > 0 ? sdkFps : fps;
+    if (bottleneck > 0 && bottleneck < MIN_MEASUREMENT_FPS) {
+      line += ' · need about 25 fps for stable measurement';
     }
   }
   document.querySelectorAll<HTMLElement>('[data-camera-stats]').forEach((el) => {
@@ -261,12 +306,13 @@ function updateCameraStatsDisplay(): void {
 
 function showLowFpsRecovery(snap: SignalSnapshot): void {
   const { width, height, fps } = state.cameraStats;
-  const measured =
-    fps > 0 ? `${fps} fps` : 'below the minimum';
+  const sdkFps = state.sdkDeliveryFps;
   const res = width > 0 ? `${width}×${height}` : 'your camera resolution';
+  const camLine = fps > 0 ? `Camera about ${fps} fps` : 'Camera fps unavailable';
+  const sdkLine = sdkFps > 0 ? ` · SmartSpectra received about ${sdkFps} fps` : '';
   $('low-fps-detail').textContent =
     snap.lastSdkError?.replace(/^\d+:\s*/, '') ??
-    `Measured about ${measured} at ${res}. SmartSpectra stopped because the frame rate stayed too low to measure reliably.`;
+    `${camLine}${sdkLine} at ${res}. Measurement needs sustained delivery around 25–30 fps. Try Low-CPU mode or close other heavy apps.`;
   $('low-fps-recovery').hidden = false;
   $('ui-error').hidden = true;
   announce('Camera frame rate is too low. You can retry or continue without camera.');
@@ -291,6 +337,9 @@ async function stopCameraFlow(): Promise<boolean> {
 }
 
 async function startCameraFlow(): Promise<boolean> {
+  state.lowCpuAutoTripped = false;
+  const preferLowCpu = ($('low-cpu-preview') as HTMLInputElement).checked;
+  applyLowCpuPreview(preferLowCpu, false);
   const sim = ($('sim-toggle') as HTMLInputElement).checked;
   const consent = ($('camera-consent') as HTMLInputElement).checked;
   if (!sim && !consent) return false;
@@ -413,8 +462,13 @@ function renderBreathingVisual(snap: SignalSnapshot | null): void {
     $('breath-caption').textContent = 'Breathing detected. Visual is static while motion is reduced.';
     return;
   }
-  const normalized =
-    snap.chestValue != null ? 0.5 + (Math.sin(snap.chestValue) * 0.5 + 0.5) * 0.08 : 0.5;
+  let normalized = 0.5;
+  if (snap.chestValue != null) {
+    normalized = 0.5 + (Math.sin(snap.chestValue) * 0.5 + 0.5) * 0.08;
+  } else if (snap.breathingBrpm != null) {
+    const phase = (Date.now() / 1000) * (snap.breathingBrpm / 60) * Math.PI * 2;
+    normalized = 0.5 + Math.sin(phase) * 0.04;
+  }
   shape.style.transform = `scale(${(0.92 + normalized * 0.08).toFixed(3)})`;
   $('breath-caption').textContent = 'This visual follows detected breathing. You do not have to match it.';
 }
@@ -648,6 +702,7 @@ function resetAppAfterDelete(): void {
 function onSignal(snap: SignalSnapshot): void {
   state.lastSignal = snap;
   state.lastSignalAt = Date.now();
+  state.sdkDeliveryFps = snap.sdkDeliveryFps;
   syncCameraUiFromPhase(snap.cameraPhase);
 
   if (snap.sdkErrorCode === SmartSpectraErrorCode.kSustainedLowFrameRate && snap.cameraPhase === 'error') {
@@ -660,6 +715,10 @@ function onSignal(snap: SignalSnapshot): void {
   }
   updateCameraStatsDisplay();
 
+  const uiNow = performance.now();
+  const throttleDom = uiNow - state.lastSignalUiMs < 100;
+  if (!throttleDom) state.lastSignalUiMs = uiNow;
+
   $('simulated-badge').hidden = !(state.screen === 'screen-practice' && snap.simulated);
 
   if (state.screen === 'screen-baseline' && snap) {
@@ -669,10 +728,10 @@ function onSignal(snap: SignalSnapshot): void {
       shouldPauseBreathingEvaluation(snap.talking) ? null : snap.breathingBrpm,
       0,
     );
-    updateBaselineUi();
+    if (!throttleDom) updateBaselineUi();
   }
 
-  if (state.screen === 'screen-practice' && !state.manualOnly) {
+  if (state.screen === 'screen-practice' && !state.manualOnly && !throttleDom) {
     $('validation-hint-practice').textContent = snap.validationHint;
     $('talking-badge-text').textContent = snap.talking
       ? 'Speaking · breathing measurement paused'
@@ -730,6 +789,14 @@ function wireUi(): void {
       }
     }),
   );
+
+  const enableLowCpu = () => applyLowCpuPreview(true, true);
+  $('low-cpu-mode').addEventListener('click', enableLowCpu);
+  $('toggle-low-cpu').addEventListener('click', enableLowCpu);
+  $('low-cpu-preview').addEventListener('change', (event) => {
+    const checked = (event.target as HTMLInputElement).checked;
+    applyLowCpuPreview(checked, true);
+  });
 
   $('baseline-continue').addEventListener('click', () =>
     void runUiAction('Start practice', async () => {
