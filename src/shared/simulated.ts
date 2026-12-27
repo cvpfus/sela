@@ -7,7 +7,11 @@ export interface SimulatedTick {
 }
 
 export function simulatedTickAt(elapsedSeconds: number): SimulatedTick {
-  const pulseBpm = 72 + Math.sin(elapsedSeconds / 8) * 4;
+  let pulseBpm = 72 + Math.sin(elapsedSeconds / 8) * 4;
+  /** Short modest spike so Simulated Signal Mode can exercise gentle pause cues in QA. */
+  if (elapsedSeconds >= 20 && elapsedSeconds % 50 < 10) {
+    pulseBpm = 82;
+  }
   const breathingBrpm = 14 + Math.sin(elapsedSeconds / 12) * 1.5;
   const chestPhase = (elapsedSeconds % 4) / 4;
   const talking = elapsedSeconds % 30 > 22 && elapsedSeconds % 30 < 28;
