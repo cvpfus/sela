@@ -1,6 +1,6 @@
 import type { Pace, PersonalBaseline } from './types.js';
 
-export const DEFAULT_PACE: Pace = 'steady';
+export const DEFAULT_PACE: Pace = 'unhurried';
 
 const PACE_DELAYS_MS: Record<Pace, number> = {
   unhurried: 12000,

@@ -185,11 +185,10 @@ export class SessionController {
     });
 
     this.sdk.on('streamAvailable', (stream: MediaStream) => {
-      const video = document.getElementById('camera-preview') as HTMLVideoElement | null;
-      if (video) {
+      document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
         video.srcObject = stream;
         void video.play().catch(() => {});
-      }
+      });
     });
 
     await this.sdk.start();

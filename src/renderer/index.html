@@ -2,38 +2,382 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:; img-src 'self' data:;"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; media-src 'self' blob: mediastream:; img-src 'self' data:;"
     />
     <title>Sela — calm interview practice</title>
     <link rel="stylesheet" href="styles/tokens.css" />
     <link rel="stylesheet" href="styles/app.css" />
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to content</a>
+    <a class="sela-skip" href="#main">Skip to content</a>
 
-    <header class="global-bar" id="global-bar" hidden>
-      <div class="global-bar__brand">
-        <span class="logo" aria-hidden="true">◎</span>
-        <span>Sela</span>
-      </div>
-      <div class="global-bar__status" id="camera-status" role="status" aria-live="polite">
-        Camera off
-      </div>
-      <button type="button" class="btn btn-secondary" id="btn-stop-camera">Stop camera</button>
-      <button type="button" class="btn btn-ghost" id="btn-delete-data">Delete local data</button>
-    </header>
+    <div class="sela-app" id="sela-app-root">
+      <header class="sela-header" id="global-header" hidden>
+        <div class="sela-brand-group">
+          <span class="sela-brand">Sela</span>
+          <span class="sela-step" id="step-label">Step 1 of 4 · Setup</span>
+        </div>
+        <div class="sela-global" role="group" aria-label="Privacy controls">
+          <span class="sela-badge sela-camera" data-camera="off" id="camera-badge">
+            <svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="6" width="12" height="12" rx="2" />
+              <path d="m15 10 6-3v10l-6-3" />
+            </svg>
+            <span data-camera-label>Camera off</span>
+          </span>
+          <button class="sela-btn" type="button" data-action="stop-camera" aria-disabled="true">
+            Stop camera
+          </button>
+          <button class="sela-btn sela-btn--delete" type="button" data-action="open-delete">
+            Delete local data
+          </button>
+        </div>
+      </header>
 
-    <main id="main" class="main" tabindex="-1"></main>
+      <main class="sela-main" id="main" tabindex="-1">
+        <section id="screen-consent" aria-labelledby="consent-title">
+          <div class="sela-grid">
+            <div class="sela-stack">
+              <div>
+                <h1 id="consent-title" tabindex="-1">Practice speaking at your own pace.</h1>
+                <p>Try interview questions without being scored. You can stop anytime.</p>
+              </div>
+              <div class="sela-card sela-stack">
+                <h2>Your privacy</h2>
+                <ul class="sela-list">
+                  <li><strong>Raw video is never saved.</strong></li>
+                  <li><strong>SDK telemetry is turned off.</strong></li>
+                  <li><strong>Session data stays on this device.</strong></li>
+                </ul>
+                <p class="sela-muted">
+                  Measurement needs a network connection to authenticate. You can still practice
+                  without a camera. Sela is not medical care or therapy.
+                </p>
+                <label class="sela-field" for="api-key"
+                  >SmartSpectra API key <span class="sela-muted" id="api-key-hint">(optional if set in .env)</span>
+                  <input class="sela-input" id="api-key" type="password" autocomplete="off" />
+                </label>
+                <p class="sela-muted">
+                  Register at
+                  <a href="https://physiology.presagetech.com/auth/register">physiology.presagetech.com</a>
+                  — promo <strong>PRESAGEDEV26</strong>
+                </p>
+                <label class="sela-choice" for="camera-consent">
+                  <input id="camera-consent" type="checkbox" />
+                  <span
+                    >I agree that Sela may use the camera this session to read pulse, breathing, and
+                    whether I am speaking.</span
+                  >
+                </label>
+                <label class="sela-choice" for="sim-toggle">
+                  <input id="sim-toggle" type="checkbox" />
+                  <span
+                    ><strong>Simulated Signal Mode</strong> — testing only (no live camera). Leave off
+                    for real SmartSpectra signals.</span
+                  >
+                </label>
+                <div class="sela-actions">
+                  <button class="sela-btn sela-btn--primary" id="start-baseline" type="button" disabled>
+                    Start preparation
+                  </button>
+                  <button class="sela-btn" id="start-manual" type="button">Practice without camera</button>
+                </div>
+              </div>
+            </div>
+            <aside class="sela-card sela-stack" aria-labelledby="setup-camera-title">
+              <h2 id="setup-camera-title">Camera</h2>
+              <div class="sela-preview sela-preview-empty" id="setup-preview-empty">Camera not active</div>
+              <video
+                class="sela-preview"
+                id="setup-preview"
+                data-live-preview
+                autoplay
+                muted
+                playsinline
+                hidden
+                aria-label="Camera preview"
+              ></video>
+              <button class="sela-btn" id="start-preview" type="button" disabled aria-describedby="preview-help">
+                Enable preview
+              </button>
+              <p class="sela-muted" id="preview-help">Preview is optional and only works after consent.</p>
+            </aside>
+          </div>
+        </section>
 
-    <div id="breathing-overlay" class="breathing-overlay" hidden aria-hidden="true">
-      <p class="breathing-overlay__label">Follow the rhythm if it helps</p>
-      <div class="breathing-orb" id="breathing-orb"></div>
+        <section id="screen-baseline" aria-labelledby="baseline-title" hidden>
+          <div class="sela-grid">
+            <div class="sela-card sela-stack">
+              <h1 id="baseline-title" tabindex="-1">Learn your starting rhythm</h1>
+              <p>Sit comfortably. This usually takes about 45–60 seconds.</p>
+              <p class="sela-muted" id="baseline-context-hint" role="status"></p>
+              <div class="sela-row">
+                <span>Elapsed time</span>
+                <span class="sela-numeric" id="baseline-time">00:00</span>
+              </div>
+              <progress
+                class="sela-progress"
+                id="baseline-progress"
+                max="60"
+                value="0"
+                aria-label="Preparation time elapsed"
+              ></progress>
+              <div class="sela-row">
+                <div>
+                  <h2>Pulse</h2>
+                  <p class="sela-muted">Usually readable after about 12 seconds.</p>
+                </div>
+                <span class="sela-badge" data-signal="warming-up" id="pulse-signal-badge"></span>
+              </div>
+              <div class="sela-row">
+                <div>
+                  <h2>Breathing</h2>
+                  <p class="sela-muted">Usually readable after about 30 seconds.</p>
+                </div>
+                <span class="sela-badge" data-signal="warming-up" id="breath-signal-badge"></span>
+              </div>
+              <p class="sela-muted" id="talking-baseline-hint" hidden>
+                You are speaking — breathing measurement waits until you are quiet.
+              </p>
+              <div class="sela-actions">
+                <button class="sela-btn sela-btn--primary" id="baseline-continue" type="button" disabled>
+                  Start practice
+                </button>
+                <button class="sela-btn sela-btn--rest" type="button" data-action="rest">Take a break</button>
+                <button class="sela-btn" type="button" data-action="manual">Skip · continue without camera</button>
+              </div>
+            </div>
+            <aside class="sela-card sela-stack" aria-labelledby="framing-title">
+              <h2 id="framing-title">Position &amp; light</h2>
+              <video
+                class="sela-preview"
+                id="baseline-preview"
+                data-live-preview
+                autoplay
+                muted
+                playsinline
+                aria-label="Camera preview"
+              ></video>
+              <span class="sela-badge" data-signal="warming-up" id="baseline-overall-signal"></span>
+              <p class="sela-muted" id="validation-hint-baseline" role="status"></p>
+              <ul class="sela-list">
+                <li>Face a soft light source; avoid bright backlight.</li>
+                <li>Center your face; shoulders and chest visible.</li>
+                <li>Keep the camera steady and sit comfortably.</li>
+              </ul>
+            </aside>
+          </div>
+        </section>
+
+        <section id="screen-practice" aria-labelledby="practice-heading" hidden>
+          <div class="sela-grid">
+            <div class="sela-stack">
+              <h1 id="practice-heading" tabindex="-1">Interview practice</h1>
+              <article class="sela-card sela-stack">
+                <p class="sela-muted sela-numeric" id="question-meta">Question 1 of 3</p>
+                <h2 class="sela-question" id="question-text"></h2>
+                <p class="sela-muted">No time limit. Take a pause whenever you need.</p>
+                <div class="sela-row" id="talking-status">
+                  <span class="sela-badge" id="talking-badge">
+                    <svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 10v4m4-7v10m4-13v16m4-13v10m4-7v4" />
+                    </svg>
+                    <span id="talking-badge-text">You can start when ready.</span>
+                  </span>
+                </div>
+                <span class="sela-badge" id="simulated-badge" data-signal="paused" hidden>
+                  <span>Simulated signals (testing)</span>
+                </span>
+                <div class="sela-actions">
+                  <button class="sela-btn" type="button" id="btn-prev-question">Previous question</button>
+                  <button class="sela-btn" type="button" id="btn-skip-question">Skip question</button>
+                  <button class="sela-btn sela-btn--primary" type="button" id="btn-next-question">
+                    Next question
+                  </button>
+                </div>
+              </article>
+              <aside class="sela-card sela-rest sela-stack" id="pause-cue" aria-labelledby="pause-cue-title" hidden>
+                <h2 id="pause-cue-title">Safe to take a pause</h2>
+                <p>If you like, you can stop for a moment. This question will stay here.</p>
+                <div class="sela-actions">
+                  <button class="sela-btn sela-btn--rest" type="button" data-action="rest">Take a break</button>
+                  <button class="sela-btn" type="button" id="dismiss-cue">Continue as I am</button>
+                </div>
+              </aside>
+            </div>
+
+            <aside class="sela-stack" aria-label="Practice settings">
+              <div class="sela-actions sela-session-actions">
+                <button class="sela-btn sela-btn--rest" type="button" data-action="rest">Take a break</button>
+                <button class="sela-btn" type="button" id="finish-session">End session</button>
+              </div>
+              <div class="sela-card sela-stack" id="sensor-panel">
+                <div id="sensor-signal"><span class="sela-badge" data-signal="warming-up" id="practice-signal-badge"></span></div>
+                <p class="sela-muted" id="validation-hint-practice" role="status"></p>
+                <video
+                  class="sela-preview"
+                  id="practice-preview"
+                  data-live-preview
+                  autoplay
+                  muted
+                  playsinline
+                  aria-label="Camera preview"
+                ></video>
+                <button class="sela-btn" id="toggle-preview" type="button" aria-controls="practice-preview">
+                  Hide preview
+                </button>
+                <p class="sela-muted" id="practice-preview-help">Camera stays on while preview is hidden.</p>
+                <label class="sela-toggle"
+                  ><input type="checkbox" id="breath-toggle" aria-controls="breath-panel" /> Show breathing
+                  rhythm</label
+                >
+                <div id="breath-panel" hidden>
+                  <div class="sela-breath" id="breath-shape" aria-hidden="true"></div>
+                  <p class="sela-muted" id="breath-caption">
+                    This visual follows detected breathing. You do not have to match it.
+                  </p>
+                </div>
+              </div>
+              <div class="sela-card sela-stack" id="manual-panel" hidden>
+                <span class="sela-badge">
+                  <svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 12h14M12 5v14" />
+                  </svg>
+                  <span>Manual mode</span>
+                </span>
+                <p>You are practicing without camera. Set pace and take pauses anytime.</p>
+              </div>
+              <div class="sela-card sela-stack">
+                <label class="sela-field" for="qset">Question set
+                  <select class="sela-input" id="qset"></select>
+                </label>
+                <label class="sela-toggle"
+                  ><input type="checkbox" id="read-aloud" /> Read questions aloud</label
+                >
+                <fieldset class="sela-fieldset">
+                  <legend>Practice pace</legend>
+                  <div class="sela-tempo">
+                    <label class="sela-choice"
+                      ><input type="radio" name="tempo" value="unhurried" checked /> Unhurried</label
+                    >
+                    <label class="sela-choice"
+                      ><input type="radio" name="tempo" value="steady" /> Steady</label
+                    >
+                    <label class="sela-choice"
+                      ><input type="radio" name="tempo" value="standard" /> Standard</label
+                    >
+                  </div>
+                </fieldset>
+                <label class="sela-toggle"
+                  ><input type="checkbox" id="adaptive-toggle" checked /> Gentle pause suggestions</label
+                >
+                <div class="sela-actions">
+                  <button class="sela-btn" type="button" id="btn-pause">Take a pause</button>
+                  <button class="sela-btn" type="button" id="btn-thinking">
+                    More thinking time
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section id="screen-rest" aria-labelledby="rest-title" hidden>
+          <div class="sela-card sela-rest sela-stack">
+            <h1 id="rest-title" tabindex="-1">Take a short break.</h1>
+            <p>No rush. You can continue when you feel ready.</p>
+            <div class="sela-actions">
+              <button class="sela-btn sela-btn--primary" type="button" id="resume-camera">
+                Continue with camera
+              </button>
+              <button class="sela-btn" type="button" id="resume-manual">Continue without camera</button>
+              <button class="sela-btn" type="button" data-action="finish">End session</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-summary" aria-labelledby="summary-title" hidden>
+          <div class="sela-stack">
+            <div>
+              <h1 id="summary-title" tabindex="-1">Thank you for making time to practice.</h1>
+              <p id="summary-lead">You made space to practice in your own way.</p>
+            </div>
+            <dl class="sela-summary">
+              <div class="sela-card">
+                <dt>Session duration (excluding breaks)</dt>
+                <dd class="sela-numeric" id="summary-duration">00:00</dd>
+              </div>
+              <div class="sela-card">
+                <dt>Questions you tried</dt>
+                <dd class="sela-numeric" id="summary-questions">0</dd>
+              </div>
+              <div class="sela-card">
+                <dt>Pauses you took</dt>
+                <dd class="sela-numeric" id="summary-pauses">0</dd>
+              </div>
+            </dl>
+            <div class="sela-card sela-stack">
+              <label class="sela-field" for="reflection"
+                >Anything you want to remember from this session?
+                <textarea class="sela-input" id="reflection" rows="3" aria-describedby="reflection-help"></textarea>
+              </label>
+              <p class="sela-muted" id="reflection-help">Optional — stored on this device only.</p>
+            </div>
+            <div class="sela-actions">
+              <button class="sela-btn sela-btn--primary" type="button" id="new-session">New session</button>
+              <button class="sela-btn sela-btn--delete" type="button" data-action="open-delete">
+                Delete local data
+              </button>
+            </div>
+            <p class="sela-muted">
+              Sela is a practice space, not a diagnosis tool or a substitute for professional support.
+            </p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="sela-footer" id="global-footer" hidden>
+        <div class="sela-stack" style="gap: var(--sela-space-2); flex-direction: row; flex-wrap: wrap">
+          <label class="sela-toggle"
+            ><input type="checkbox" id="reduce-motion" /> Reduce motion</label
+          >
+          <label class="sela-toggle"
+            ><input type="checkbox" id="theme-dark" /> Dark theme</label
+          >
+        </div>
+        <span class="sela-muted">You set the pace of practice.</span>
+      </footer>
     </div>
 
-    <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+    <dialog class="sela-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+      <div class="sela-stack">
+        <h2 id="delete-title">Delete local data?</h2>
+        <p id="delete-description">
+          The camera will stop. Baseline, session history, reflection notes, and saved camera consent on this
+          device will be removed. This cannot be undone.
+        </p>
+        <div class="sela-row">
+          <span class="sela-badge sela-camera" data-camera="off">
+            <svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="6" width="12" height="12" rx="2" />
+              <path d="m15 10 6-3v10l-6-3" />
+            </svg>
+            <span data-camera-label>Camera off</span>
+          </span>
+          <button class="sela-btn" type="button" data-action="stop-camera" aria-disabled="true">Stop camera</button>
+        </div>
+        <p id="delete-error" role="alert" hidden></p>
+        <div class="sela-actions">
+          <button class="sela-btn" type="button" id="delete-cancel">Cancel</button>
+          <button class="sela-btn sela-btn--delete-confirm" type="button" id="delete-confirm">Yes, delete data</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="sela-sr-only" id="announcer" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <script src="app.bundle.js"></script>
   </body>

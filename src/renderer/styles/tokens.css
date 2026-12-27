@@ -1,64 +1,400 @@
-/**
- * Sela design tokens — swap this file for the design system pass.
+/*!
+ * Sela Design System — tokens.css
+ * Color palette adapted from Flexoki by Steph Ango: https://stephango.com/flexoki
+ * https://github.com/kepano/flexoki
+ *
+ * MIT License
+ *
+ * Copyright (c) 2023 Steph Ango
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Sela changes: semantic mapping, darker accessible text/control colors,
+ * signal states, typography, layout, and motion tokens.
  */
+
 :root {
   color-scheme: light;
 
-  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  /* ---------- Primitive palette (Flexoki) ---------- */
+  --sela-palette-black: #100F0F;
+  --sela-palette-paper: #FFFCF0;
+  --sela-palette-50: #F2F0E5;
+  --sela-palette-100: #E6E4D9;
+  --sela-palette-150: #DAD8CE;
+  --sela-palette-200: #CECDC3;
+  --sela-palette-300: #B7B5AC;
+  --sela-palette-400: #9F9D96;
+  --sela-palette-600: #6F6E69;
+  --sela-palette-700: #575653;
+  --sela-palette-800: #403E3C;
+  --sela-palette-850: #343331;
+  --sela-palette-900: #282726;
+  --sela-palette-950: #1C1B1A;
+  --sela-palette-orange-50: #FFE7CE;
+  --sela-palette-orange-100: #FED3AF;
+  --sela-palette-orange-200: #F9AE77;
+  --sela-palette-orange-300: #EC8B49;
+  --sela-palette-orange-800: #71320D;
+  --sela-palette-orange-900: #40200D;
+  --sela-palette-orange-950: #27180E;
+  --sela-palette-yellow-50: #FAEEC6;
+  --sela-palette-yellow-200: #ECCB60;
+  --sela-palette-yellow-300: #DFB431;
+  --sela-palette-yellow-800: #664D01;
+  --sela-palette-yellow-950: #241E08;
+  --sela-palette-green-50: #EDEECF;
+  --sela-palette-green-200: #BEC97E;
+  --sela-palette-green-300: #A0AF54;
+  --sela-palette-green-800: #3D4C07;
+  --sela-palette-green-950: #1A1E0C;
+  --sela-palette-cyan-50: #DDF1E4;
+  --sela-palette-cyan-100: #BFE8D9;
+  --sela-palette-cyan-200: #87D3C3;
+  --sela-palette-cyan-300: #5ABDAC;
+  --sela-palette-cyan-700: #1C6C66;
+  --sela-palette-cyan-800: #164F4A;
+  --sela-palette-cyan-900: #122F2C;
+  --sela-palette-cyan-950: #101F1D;
+  --sela-palette-blue-50: #E1ECEB;
+  --sela-palette-blue-200: #92BFDB;
+  --sela-palette-blue-300: #66A0C8;
+  --sela-palette-blue-700: #1A4F8C;
+  --sela-palette-blue-800: #163B66;
+  --sela-palette-blue-950: #101A24;
+  --sela-palette-purple-50: #F0EAEC;
+  --sela-palette-purple-100: #E2D9E9;
+  --sela-palette-purple-200: #C4B9E0;
+  --sela-palette-purple-300: #A699D0;
+  --sela-palette-purple-600: #5E409D;
+  --sela-palette-purple-700: #4F3685;
+  --sela-palette-purple-800: #3C2A62;
+  --sela-palette-purple-900: #261C39;
+  --sela-palette-purple-950: #1A1623;
 
-  --color-bg: #f6f1ea;
-  --color-bg-elevated: #fffdf9;
-  --color-bg-muted: #ebe4da;
-  --color-text: #2c2620;
-  --color-text-muted: #5c534a;
-  --color-text-soft: #756a5f;
+  /* ---------- Surfaces ---------- */
+  --sela-bg-canvas: var(--sela-palette-50);
+  --sela-bg-surface: var(--sela-palette-paper);
+  --sela-bg-subtle: var(--sela-palette-100);
+  --sela-bg-hover: var(--sela-palette-100);
+  --sela-bg-active: var(--sela-palette-100);
+  --sela-bg-inverse: var(--sela-palette-900);
+  --sela-bg-scrim: rgb(16 15 15 / 56%);
 
-  --color-accent: #5b7c6b;
-  --color-accent-soft: #dce8e0;
-  --color-accent-strong: #3d5a49;
+  /* ---------- Text ---------- */
+  --sela-text-primary: var(--sela-palette-black);
+  --sela-text-secondary: var(--sela-palette-800);
+  --sela-text-tertiary: #464440; /* Sela adjustment */
+  --sela-text-disabled: var(--sela-text-tertiary);
+  --sela-text-inverse: var(--sela-palette-paper);
+  --sela-text-link: var(--sela-palette-cyan-800);
 
-  --color-warm: #c4a882;
-  --color-warm-soft: #f0e6d8;
+  /* ---------- Borders and focus ---------- */
+  --sela-border-subtle: var(--sela-palette-150);   /* decorative only */
+  --sela-border-control: var(--sela-palette-600);  /* inputs, buttons, meaningful boundaries */
+  --sela-border-strong: var(--sela-palette-700);
+  --sela-focus-color: var(--sela-palette-blue-700);
+  --sela-focus-gap: var(--sela-palette-paper);
+  --sela-focus-width: 3px;
+  --sela-focus-offset: 3px;
+  --sela-focus-ring: 0 0 0 3px var(--sela-focus-gap);
 
-  --color-pause: #8a7b6a;
-  --color-pause-bg: #efe8de;
+  /* ---------- Primary accent ---------- */
+  --sela-primary: var(--sela-palette-cyan-800);
+  --sela-primary-hover: var(--sela-palette-cyan-900);
+  --sela-primary-active: var(--sela-palette-cyan-950);
+  --sela-on-primary: var(--sela-palette-paper);
+  --sela-primary-soft: var(--sela-palette-cyan-50);
+  --sela-primary-soft-hover: var(--sela-palette-cyan-100);
+  --sela-primary-soft-text: #144A45; /* Sela adjustment */
+  --sela-primary-border: var(--sela-palette-cyan-700);
 
-  --color-focus-ring: #3d5a49;
-  --color-border: #d9cfc3;
+  /* ---------- Gentle pause / rest ---------- */
+  --sela-rest-bg: var(--sela-palette-purple-50);
+  --sela-rest-bg-hover: var(--sela-palette-purple-100);
+  --sela-rest-text: var(--sela-palette-purple-800);
+  --sela-rest-border: var(--sela-palette-purple-600);
 
-  --color-success: #4a6b5a;
-  --color-camera-on: #5b7c6b;
+  /* ---------- Signal states: always pair with icon + text ---------- */
+  --sela-signal-warming-up-bg: var(--sela-palette-yellow-50);
+  --sela-signal-warming-up-text: #5E4701; /* Sela adjustment */
+  --sela-signal-warming-up-border: var(--sela-palette-yellow-800);
 
-  --space-xs: 0.25rem;
-  --space-sm: 0.5rem;
-  --space-md: 1rem;
-  --space-lg: 1.5rem;
-  --space-xl: 2rem;
-  --space-2xl: 3rem;
+  --sela-signal-stable-bg: var(--sela-palette-green-50);
+  --sela-signal-stable-text: var(--sela-palette-green-800);
+  --sela-signal-stable-border: var(--sela-palette-green-800);
 
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
-  --radius-full: 999px;
+  --sela-signal-low-signal-bg: var(--sela-palette-blue-50);
+  --sela-signal-low-signal-text: var(--sela-palette-blue-800);
+  --sela-signal-low-signal-border: var(--sela-palette-blue-800);
 
-  --shadow-soft: 0 8px 32px rgba(44, 38, 32, 0.08);
-  --text-size-sm: 0.875rem;
-  --text-size-base: 1rem;
-  --text-size-lg: 1.25rem;
-  --text-size-xl: 1.75rem;
+  --sela-signal-paused-bg: var(--sela-palette-purple-50);
+  --sela-signal-paused-text: var(--sela-palette-purple-800);
+  --sela-signal-paused-border: var(--sela-palette-purple-700);
 
-  --line-tight: 1.25;
-  --line-normal: 1.55;
+  /* ---------- Camera indicator ---------- */
+  --sela-camera-active-bg: var(--sela-palette-900);
+  --sela-camera-active-text: var(--sela-palette-paper);
+  --sela-camera-off-bg: var(--sela-palette-paper);
+  --sela-camera-off-text: var(--sela-palette-800);
 
-  --motion-fast: 180ms ease;
-  --motion-breath: 4s ease-in-out;
-  --focus-outline: 3px solid var(--color-focus-ring);
+  /* ---------- Destructive: ONLY "Hapus Data Lokal", with confirmation ---------- */
+  --sela-destructive: var(--sela-palette-orange-800);
+  --sela-destructive-hover: var(--sela-palette-orange-900);
+  --sela-destructive-bg: var(--sela-palette-orange-50);
+  --sela-destructive-bg-hover: var(--sela-palette-orange-100);
+  --sela-destructive-text: #6B2F0C; /* Sela adjustment */
+  --sela-destructive-border: var(--sela-palette-orange-800);
+  --sela-on-destructive: var(--sela-palette-paper);
+
+  /* ---------- Typography ---------- */
+  --sela-font-sans: "Atkinson Hyperlegible", "Lexend", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sela-font-serif: "Literata", "Noto Serif", Georgia, "Times New Roman", serif;
+  --sela-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --sela-text-xs: 0.875rem;    /* 14px: minimum size for UI text */
+  --sela-text-sm: 1rem;        /* 16px */
+  --sela-text-md: 1.125rem;    /* 18px: body */
+  --sela-text-lg: 1.25rem;     /* 20px */
+  --sela-text-xl: 1.5rem;      /* 24px */
+  --sela-text-2xl: 2rem;       /* 32px */
+  --sela-text-3xl: 2.5rem;     /* 40px */
+
+  --sela-weight-regular: 400;
+  --sela-weight-medium: 500;
+  --sela-weight-bold: 700;
+
+  --sela-leading-tight: 1.25;
+  --sela-leading-heading: 1.3;
+  --sela-leading-body: 1.65;
+  --sela-leading-relaxed: 1.8;
+  --sela-tracking-normal: 0;
+  --sela-tracking-heading: -0.01em;
+  --sela-numeric: tabular-nums lining-nums;
+  --sela-measure: 65ch;
+
+  /* ---------- Spacing (4px base) ---------- */
+  --sela-space-0: 0;
+  --sela-space-1: 0.25rem;
+  --sela-space-2: 0.5rem;
+  --sela-space-3: 0.75rem;
+  --sela-space-4: 1rem;
+  --sela-space-5: 1.25rem;
+  --sela-space-6: 1.5rem;
+  --sela-space-8: 2rem;
+  --sela-space-10: 2.5rem;
+  --sela-space-12: 3rem;
+  --sela-space-16: 4rem;
+
+  /* ---------- Layout and sizing ---------- */
+  --sela-window-width: 1200px;
+  --sela-window-height: 800px;
+  --sela-content-max: 1200px;
+  --sela-header-min-height: 4.5rem;
+  --sela-footer-min-height: 3.5rem;
+  --sela-page-gutter: var(--sela-space-8);
+  --sela-column-gap: var(--sela-space-6);
+  --sela-card-padding: var(--sela-space-6);
+  --sela-sidebar-width: 23.5rem;
+  --sela-dialog-width: 32rem;
+  --sela-target-min: 2.75rem;      /* 44px */
+  --sela-control-height: 3rem;     /* 48px */
+  --sela-control-height-lg: 3.5rem;/* 56px */
+  --sela-icon-sm: 1rem;
+  --sela-icon-md: 1.25rem;
+  --sela-icon-lg: 1.5rem;
+  --sela-border-width: 1px;
+  --sela-border-width-strong: 2px;
+
+  /* ---------- Radius ---------- */
+  --sela-radius-sm: 0.5rem;
+  --sela-radius-md: 0.75rem;
+  --sela-radius-lg: 1.25rem;
+  --sela-radius-xl: 1.75rem;
+  --sela-radius-full: 9999px;
+
+  /* ---------- Shadows ---------- */
+  --sela-shadow-none: none;
+  --sela-shadow-sm: 0 1px 2px rgb(40 39 38 / 6%), 0 1px 1px rgb(40 39 38 / 4%);
+  --sela-shadow-md: 0 4px 16px rgb(40 39 38 / 8%), 0 1px 3px rgb(40 39 38 / 5%);
+  --sela-shadow-lg: 0 16px 48px rgb(40 39 38 / 16%), 0 2px 8px rgb(40 39 38 / 8%);
+
+  /* ---------- Z-index ---------- */
+  --sela-z-base: 0;
+  --sela-z-raised: 10;
+  --sela-z-header: 100;
+  --sela-z-popover: 300;
+  --sela-z-dialog: 500;
+  --sela-z-toast: 600;
+  --sela-z-skip: 700;
+
+  /* ---------- Motion ---------- */
+  --sela-duration-instant: 0ms;
+  --sela-duration-fast: 120ms;
+  --sela-duration-base: 200ms;
+  --sela-duration-slow: 320ms;
+  --sela-duration-breath: 10s;
+  --sela-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --sela-ease-gentle: ease-in-out;
+  --sela-transition-colors: background-color var(--sela-duration-fast) var(--sela-ease-standard), border-color var(--sela-duration-fast) var(--sela-ease-standard), color var(--sela-duration-fast) var(--sela-ease-standard);
+  --sela-breath-animation: sela-breathe var(--sela-duration-breath) var(--sela-ease-gentle) infinite;
+  --sela-scroll-behavior: auto;
+}
+
+/* Optional dark theme: <html data-theme="dark">. Default remains warm light. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --sela-bg-canvas: var(--sela-palette-black);
+  --sela-bg-surface: var(--sela-palette-950);
+  --sela-bg-subtle: var(--sela-palette-900);
+  --sela-bg-hover: var(--sela-palette-900);
+  --sela-bg-active: var(--sela-palette-850);
+  --sela-bg-inverse: var(--sela-palette-50);
+  --sela-bg-scrim: rgb(16 15 15 / 72%);
+
+  --sela-text-primary: var(--sela-palette-paper);
+  --sela-text-secondary: var(--sela-palette-200);
+  --sela-text-tertiary: #C5C3B9; /* Sela adjustment */
+  --sela-text-disabled: var(--sela-text-tertiary);
+  --sela-text-inverse: var(--sela-palette-black);
+  --sela-text-link: var(--sela-palette-cyan-200);
+
+  --sela-border-subtle: var(--sela-palette-800);
+  --sela-border-control: var(--sela-palette-400);
+  --sela-border-strong: var(--sela-palette-300);
+  --sela-focus-color: var(--sela-palette-blue-200);
+  --sela-focus-gap: var(--sela-palette-black);
+
+  --sela-primary: var(--sela-palette-cyan-200);
+  --sela-primary-hover: var(--sela-palette-cyan-100);
+  --sela-primary-active: var(--sela-palette-cyan-50);
+  --sela-on-primary: var(--sela-palette-black);
+  --sela-primary-soft: var(--sela-palette-cyan-950);
+  --sela-primary-soft-hover: var(--sela-palette-cyan-900);
+  --sela-primary-soft-text: var(--sela-palette-cyan-200);
+  --sela-primary-border: var(--sela-palette-cyan-300);
+
+  --sela-rest-bg: var(--sela-palette-purple-950);
+  --sela-rest-bg-hover: var(--sela-palette-purple-900);
+  --sela-rest-text: var(--sela-palette-purple-200);
+  --sela-rest-border: var(--sela-palette-purple-300);
+
+  --sela-signal-warming-up-bg: var(--sela-palette-yellow-950);
+  --sela-signal-warming-up-text: var(--sela-palette-yellow-200);
+  --sela-signal-warming-up-border: var(--sela-palette-yellow-300);
+
+  --sela-signal-stable-bg: var(--sela-palette-green-950);
+  --sela-signal-stable-text: var(--sela-palette-green-200);
+  --sela-signal-stable-border: var(--sela-palette-green-300);
+
+  --sela-signal-low-signal-bg: var(--sela-palette-blue-950);
+  --sela-signal-low-signal-text: var(--sela-palette-blue-200);
+  --sela-signal-low-signal-border: var(--sela-palette-blue-300);
+
+  --sela-signal-paused-bg: var(--sela-palette-purple-950);
+  --sela-signal-paused-text: var(--sela-palette-purple-200);
+  --sela-signal-paused-border: var(--sela-palette-purple-300);
+
+  --sela-camera-active-bg: var(--sela-palette-paper);
+  --sela-camera-active-text: var(--sela-palette-black);
+  --sela-camera-off-bg: var(--sela-palette-950);
+  --sela-camera-off-text: var(--sela-palette-200);
+
+  --sela-destructive: var(--sela-palette-orange-200);
+  --sela-destructive-hover: var(--sela-palette-orange-100);
+  --sela-destructive-bg: var(--sela-palette-orange-950);
+  --sela-destructive-bg-hover: var(--sela-palette-orange-900);
+  --sela-destructive-text: var(--sela-palette-orange-200);
+  --sela-destructive-border: var(--sela-palette-orange-300);
+  --sela-on-destructive: var(--sela-palette-black);
+
+  --sela-shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+  --sela-shadow-md: 0 4px 16px rgb(0 0 0 / 36%);
+  --sela-shadow-lg: 0 16px 48px rgb(0 0 0 / 48%);
+}
+
+/* Generic optional rhythm only; live CHEST_BREATHING updates must also respect reduced motion. */
+@keyframes sela-breathe {
+  0%, 100% { transform: scale(0.92); }
+  50% { transform: scale(1); }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --sela-page-gutter: var(--sela-space-4);
+    --sela-column-gap: var(--sela-space-4);
+    --sela-card-padding: var(--sela-space-4);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --motion-fast: 0.01ms;
-    --motion-breath: 0.01ms;
+    --sela-duration-instant: 0ms;
+    --sela-duration-fast: 0ms;
+    --sela-duration-base: 0ms;
+    --sela-duration-slow: 0ms;
+    --sela-duration-breath: 0ms;
+    --sela-transition-colors: none;
+    --sela-breath-animation: none;
+    --sela-scroll-behavior: auto;
+  }
+
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  html *,
+  html *::before,
+  html *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* In-app override, independent of the OS preference. */
+:root[data-motion="reduce"] {
+  --sela-duration-instant: 0ms;
+  --sela-duration-fast: 0ms;
+  --sela-duration-base: 0ms;
+  --sela-duration-slow: 0ms;
+  --sela-duration-breath: 0ms;
+  --sela-transition-colors: none;
+  --sela-breath-animation: none;
+  --sela-scroll-behavior: auto;
+}
+
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --sela-focus-color: Highlight;
+    --sela-focus-gap: Canvas;
+    --sela-shadow-sm: none;
+    --sela-shadow-md: none;
+    --sela-shadow-lg: none;
   }
 }

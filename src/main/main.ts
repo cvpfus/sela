@@ -108,11 +108,12 @@ function registerIpc(): void {
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1080,
-    height: 780,
-    minWidth: 900,
-    minHeight: 640,
-    backgroundColor: '#f6f1ea',
+    width: 1200,
+    height: 800,
+    useContentSize: true,
+    minWidth: 720,
+    minHeight: 560,
+    backgroundColor: '#F2F0E5',
     title: 'Sela',
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),

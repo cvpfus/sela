@@ -76,6 +76,10 @@ API keys belong in `.env` (gitignored) or in local settings—**never** commit r
 - [`docs/DEMO_VIDEO_SCRIPT.md`](docs/DEMO_VIDEO_SCRIPT.md) — shot list for the challenge video
 - [`docs/DEVTO_SUBMISSION_DRAFT.md`](docs/DEVTO_SUBMISSION_DRAFT.md) — DEV.to post draft with `#presagechallenge`
 
+## Third-party attribution
+
+Sela’s warm palette adapts **[Flexoki](https://stephango.com/flexoki)** by Steph Ango (MIT License). The full license and copyright notice are in `src/renderer/styles/tokens.css` and `THIRD_PARTY_NOTICES.md`.
+
 ## License
 
 MIT (application code). SmartSpectra SDK remains under Presage proprietary terms.
