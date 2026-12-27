@@ -1,11 +1,14 @@
 import {
   ProcessingStatus,
+  SmartSpectraErrorCode,
   SmartSpectraSDK,
   ValidationCode,
   type ProcessingStatusValue,
   type ValidationCodeValue,
+  type SmartSpectraErrorCodeValue,
 } from '@smartspectra/node-sdk/renderer';
 import { decodeMetrics } from '@smartspectra/node-sdk/messages';
+import { SELA_LIVE_VIDEO_CONSTRAINTS } from '../shared/camera-constraints.js';
 import {
   acceptStableMeasurement,
   acceptStableChestValue,
@@ -16,6 +19,7 @@ import {
   validationLabel,
 } from '../shared/metrics.js';
 import { simulatedTickAt } from '../shared/simulated.js';
+import { attachStreamToVisiblePreview, clearAllPreviewVideos } from './live-preview.js';
 
 export type CameraPhase = 'off' | 'starting' | 'live' | 'simulated' | 'stopping' | 'error';
 
@@ -32,6 +36,7 @@ export interface SignalSnapshot {
   simulated: boolean;
   cameraPhase: CameraPhase;
   lastSdkError: string | null;
+  sdkErrorCode: SmartSpectraErrorCodeValue | null;
 }
 
 export type SignalListener = (snapshot: SignalSnapshot) => void;
@@ -48,9 +53,12 @@ export class SessionController {
   private cameraPhase: CameraPhase = 'off';
   private talkingLatched = false;
   private lastSdkError: string | null = null;
+  private sdkErrorCode: SmartSpectraErrorCodeValue | null = null;
   private opChain: Promise<void> = Promise.resolve();
   /** Bumps on every stop or superseding start — stale async work must bail out. */
   private generation = 0;
+  /** Host-owned stream passed to the SDK via useMediaStream (lighter than SDK 1280×720 default). */
+  private liveStream: MediaStream | null = null;
 
   onSignals(cb: SignalListener): void {
     this.listener = cb;
@@ -58,6 +66,10 @@ export class SessionController {
 
   getCameraPhase(): CameraPhase {
     return this.cameraPhase;
+  }
+
+  getLiveStream(): MediaStream | null {
+    return this.liveStream;
   }
 
   isCameraActive(): boolean {
@@ -70,6 +82,14 @@ export class SessionController {
 
   clearSecrets(): void {
     this.apiKey = '';
+  }
+
+  /** Re-bind preview when the active screen changes (one visible decoder). */
+  refreshPreviewAttachment(): HTMLVideoElement | null {
+    if (!this.liveStream || this.cameraPhase === 'off' || this.cameraPhase === 'simulated') {
+      return null;
+    }
+    return attachStreamToVisiblePreview(this.liveStream);
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -93,6 +113,20 @@ export class SessionController {
     return this.enqueue(() => this.stopInternal());
   }
 
+  private releaseLiveStream(): void {
+    if (this.liveStream) {
+      for (const track of this.liveStream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      this.liveStream = null;
+    }
+    clearAllPreviewVideos();
+  }
+
   private async destroySdk(sdk: SmartSpectraSDK): Promise<void> {
     try {
       await sdk.stop();
@@ -113,6 +147,7 @@ export class SessionController {
     this.processingStatus = ProcessingStatus.kIdle;
     this.talkingLatched = false;
     this.lastSdkError = null;
+    this.sdkErrorCode = null;
     this.sessionStartMs = null;
   }
 
@@ -140,17 +175,30 @@ export class SessionController {
       }
     }
 
-    if (typeof document !== 'undefined') {
-      document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
-        video.srcObject = null;
-      });
-    }
+    this.releaseLiveStream();
 
     if (!shutdownError) this.cameraPhase = 'off';
     this.resetSignalState();
     this.cameraPhase = shutdownError ? 'error' : 'off';
     this.emitSnapshot();
     if (shutdownError) throw shutdownError;
+  }
+
+  private async acquireLiveStream(): Promise<MediaStream> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Camera API unavailable in this window.');
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { ...SELA_LIVE_VIDEO_CONSTRAINTS },
+        audio: false,
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      throw new Error(
+        `Could not open camera${name ? ` (${name})` : ''}. Check permission and that no other app is using it.`,
+      );
+    }
   }
 
   private async startSimulatedInternal(): Promise<void> {
@@ -178,6 +226,9 @@ export class SessionController {
 
     if (!this.apiKey) throw new Error('API key required for live camera mode.');
 
+    const stream = await this.acquireLiveStream();
+    this.liveStream = stream;
+
     const sdk = new SmartSpectraSDK({
       apiKey: this.apiKey,
       requestedMetrics: [...SELA_REQUESTED_METRICS],
@@ -185,6 +236,8 @@ export class SessionController {
       enableAccumulatedOutput: false,
     });
     this.sdk = sdk;
+    sdk.useMediaStream(stream);
+    attachStreamToVisiblePreview(stream);
 
     sdk.on('processingStatus', (status) => {
       if (gen !== this.generation) return;
@@ -209,6 +262,7 @@ export class SessionController {
 
     sdk.on('error', (code, message) => {
       if (gen !== this.generation) return;
+      this.sdkErrorCode = code;
       this.lastSdkError = `${code}: ${message}`;
       this.cameraPhase = 'error';
       this.emitSnapshot();
@@ -236,26 +290,11 @@ export class SessionController {
       }
     });
 
-    sdk.on('streamAvailable', (stream: MediaStream) => {
-      if (gen !== this.generation) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      if (typeof document !== 'undefined') {
-        document.querySelectorAll<HTMLVideoElement>('video[data-live-preview]').forEach((video) => {
-          video.srcObject = stream;
-          video.hidden = false;
-          void video.play().catch(() => {});
-        });
-        const empty = document.getElementById('setup-preview-empty');
-        if (empty) empty.hidden = true;
-      }
-    });
-
     try {
       await sdk.start();
     } catch (err) {
       this.sdk = null;
+      this.releaseLiveStream();
       try {
         await this.destroySdk(sdk);
       } catch {
@@ -271,9 +310,11 @@ export class SessionController {
     if (gen !== this.generation) {
       await this.destroySdk(sdk);
       this.sdk = null;
+      this.releaseLiveStream();
       return;
     }
     this.cameraPhase = 'live';
+    attachStreamToVisiblePreview(stream);
     this.emitSnapshot();
   }
 
@@ -302,6 +343,7 @@ export class SessionController {
       simulated: this.cameraPhase === 'simulated',
       cameraPhase: this.cameraPhase,
       lastSdkError: this.lastSdkError,
+      sdkErrorCode: this.sdkErrorCode,
       ...extra,
     });
   }
@@ -320,6 +362,9 @@ export class SessionController {
       validationOk: true,
       simulated: true,
       cameraPhase: 'simulated',
+      sdkErrorCode: null,
     });
   }
 }
+
+export { SmartSpectraErrorCode };

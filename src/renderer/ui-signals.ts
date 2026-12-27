@@ -24,12 +24,18 @@ const SIGNALS: Record<SignalState, { label: string; icon: string }> = {
 
 export function setSignalBadge(element: HTMLElement, state: SignalState, label?: string): void {
   const spec = SIGNALS[state];
-  element.dataset.signal = state;
   const labelText = label ?? spec.label;
+  if (
+    element.dataset.signal === state &&
+    element.querySelector('span')?.textContent === labelText &&
+    element.querySelector('svg')
+  ) {
+    return;
+  }
+  element.dataset.signal = state;
   const span = element.querySelector('span');
   if (span && element.querySelector('svg')) {
     span.textContent = labelText;
-    element.dataset.signal = state;
     return;
   }
   element.innerHTML = `<svg class="sela-icon" viewBox="0 0 24 24" aria-hidden="true">${spec.icon}</svg><span></span>`;
