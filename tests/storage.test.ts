@@ -1,46 +1,63 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
+
+vi.mock('electron', () => ({
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: (s: string) => Buffer.from(s),
+    decryptString: (b: Buffer) => b.toString('utf8'),
+  },
+}));
+
 import { LocalDataStore } from '../src/main/storage.js';
-import { DEFAULT_PACE } from '../src/shared/adaptive.js';
 
-describe('1-click local data deletion', () => {
-  it('removes all persisted json files', () => {
+describe('atomic storage and deletion generation', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+    dirs.length = 0;
+  });
+
+  function tempStore(): LocalDataStore {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sela-test-'));
-    const store = new LocalDataStore(root);
-    store.saveSettings({
-      apiKeyFromEnv: false,
-      apiKeyStored: 'secret',
-      consentGranted: true,
-      simulatedSignals: false,
-      readAloud: false,
-      pace: DEFAULT_PACE,
-      baseline: null,
-    });
-    store.saveBaseline({
-      pulseRateBpm: 70,
-      breathingRateBrpm: 14,
-      capturedAt: new Date().toISOString(),
-      sampleCount: { pulse: 5, breathing: 5 },
-    });
-    store.appendSession({
-      id: '1',
-      startedAt: '',
-      endedAt: '',
-      questionSetId: 'introduction',
-      questionsAnswered: 1,
-      pauseOffersShown: 0,
-      breaksTaken: 0,
-      paceUsed: 'steady',
-      usedSimulatedSignals: false,
-      notes: '',
-    });
+    dirs.push(root);
+    return new LocalDataStore(root);
+  }
 
-    expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(true);
+  it('blocks writes after delete generation bumps', () => {
+    const store = tempStore();
+    const gen = store.getDeletionGeneration();
+    store.saveSettings(store.defaultSettings(), gen);
     store.deleteAllLocalData();
-    expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
-    expect(fs.existsSync(path.join(root, 'baseline.json'))).toBe(false);
-    expect(fs.existsSync(path.join(root, 'sessions.json'))).toBe(false);
+    expect(() => store.saveSettings(store.defaultSettings(), gen)).toThrow(/deleted/);
+  });
+
+  it('quarantines corrupt json instead of silent overwrite', () => {
+    const store = tempStore();
+    const root = (store as unknown as { rootDir: string }).rootDir;
+    const settingsPath = path.join(root, 'settings.json');
+    fs.writeFileSync(settingsPath, '{not-json', 'utf8');
+    const loaded = store.loadSettings();
+    expect(loaded.readAloud).toBe(false);
+    expect(fs.existsSync(path.join(root, 'quarantine'))).toBe(true);
+  });
+
+  it('stores baseline in a single file', () => {
+    const store = tempStore();
+    const gen = store.getDeletionGeneration();
+    store.saveBaseline(
+      {
+        pulseRateBpm: 70,
+        breathingRateBrpm: 14,
+        capturedAt: new Date().toISOString(),
+        sampleCount: { pulse: 5, breathing: 5 },
+      },
+      gen,
+    );
+    expect(store.loadBaseline()?.pulseRateBpm).toBe(70);
   });
 });

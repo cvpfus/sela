@@ -22,20 +22,14 @@ export interface SessionSummary {
   paceUsed: Pace;
   usedSimulatedSignals: boolean;
   notes: string;
+  reflection?: string;
 }
 
+/** Persisted preferences only — no session consent, no API key, no baseline copy. */
 export interface AppSettings {
-  apiKeyFromEnv: boolean;
-  apiKeyStored: string | null;
-  consentGranted: boolean;
-  simulatedSignals: boolean;
   readAloud: boolean;
   pace: Pace;
-  baseline: PersonalBaseline | null;
-}
-
-export interface StableReading {
-  value: number;
-  stable: boolean;
-  validationOk: boolean;
+  preferSimulatedSignals: boolean;
+  preferDarkTheme: boolean;
+  preferReducedMotion: boolean;
 }
